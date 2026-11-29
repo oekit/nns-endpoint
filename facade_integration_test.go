@@ -3,7 +3,8 @@ package endpoint
 import (
 	"testing"
 
-	nnsfacade "github.com/oekit/nns"
+	nns "github.com/oekit/nns"
+	nnsnacos "github.com/oekit/nns/nacos"
 	"github.com/oekit/registry"
 	nacospkg "github.com/oekit/registry/nacos"
 )
@@ -11,8 +12,8 @@ import (
 // TestFacadeServiceClientMakesHTTPEndpoint 验证 NNS 门面暴露的 ServiceClient
 // 可直接构造端点工厂（原 nns 门面验收测试，Round-4 分家后随 endpoint 落位本仓）。
 func TestFacadeServiceClientMakesHTTPEndpoint(t *testing.T) {
-	c := nnsfacade.New(nacospkg.Bootstrap{ServiceName: "http-svc"}, nnsfacade.WithMockMode(true),
-		nnsfacade.WithStaticInstance("http-svc", []registry.Instance{
+	c := nnsnacos.New(nacospkg.Bootstrap{ServiceName: "http-svc"}, nns.WithMockMode(true),
+		nns.WithStaticInstance("http-svc", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080},
 		}))
 

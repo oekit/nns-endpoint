@@ -163,8 +163,8 @@ github.com/nacos-group/nacos-sdk-go/v2 v2.3.6/go.mod h1:ygUBdt7eGeYBt6Lz2HO3wx7c
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
 github.com/oekit/concurrency v0.41.0 h1:UaPSTiYZPgl7piOLCH9XAGUpkCwXCrXOGW2EpShdzwg=
 github.com/oekit/concurrency v0.41.0/go.mod h1:sWISMlH/LWDiheGaS6Aee+Gh0Gas3FJpxE/rtxac3sU=
-github.com/oekit/core v0.19.0 h1:BCATGYKIy+3+UqvmV2DmGrb5YMEihu9Rnm5qtrBYzxQ=
-github.com/oekit/core v0.19.0/go.mod h1:ZP8x4VHUUVyJ/PKpo4qeEwqAaxrJTxXd+VJwooHDmc8=
+github.com/oekit/core v0.20.0 h1:mnjnrKVWAws8KIkzwwZ+IEj7Evg8Tu5b/KPRBYJpPag=
+github.com/oekit/core v0.20.0/go.mod h1:ZP8x4VHUUVyJ/PKpo4qeEwqAaxrJTxXd+VJwooHDmc8=
 github.com/oekit/httpx v0.15.0 h1:lzy7+UThisMGjnV6mxKKbE1T6lNtwBiY+esv9+FOjAU=
 github.com/oekit/httpx v0.15.0/go.mod h1:4N4Qd4CqPrrFb9dPwMJL3rD6GOMLgMoIgHYm9xzgnHM=
 github.com/oekit/logx v0.13.0 h1:SSX7DCTvy1DZxRwYXfcKSuPFE5mGfOSWc5nCQNRy1mc=

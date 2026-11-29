@@ -356,13 +356,12 @@ func (f *HTTPEndpointFactory) attemptOnce(ctx context.Context, sel loadbalance.S
 // 行为等价）；ctx 暂不参与有界化——OffConfigChange 与 httpx.Client.Close
 // 均为同步无等待释放（后者亦无排空窗口），错误恒 nil。注：f.http.Close
 // 仍为 httpx 现行 Close() 签名；httpx 契约燃尽（Close(ctx) error）合并
-// 后随发版波切 f.http.Close(ctx)。
-func (f *HTTPEndpointFactory) Close(_ context.Context) error {
+func (f *HTTPEndpointFactory) Close(ctx context.Context) error {
 	f.closeOnce.Do(func() {
 		f.closed.Store(true)
 		f.client.OffConfigChange(f.configChangeHandle)
 		f.configChangeHandle = nil
-		f.http.Close()
+		f.http.Close(ctx)
 	})
 	return nil
 }

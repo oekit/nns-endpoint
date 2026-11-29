@@ -2,11 +2,11 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
-## [Unreleased]
+## [v0.5.4] — 2026-11-30
 
-- **BREAKING**（refactor）：三处 Close 对齐「Close(ctx) error + sync.Once」仓规（matrix-tools code_pattern_gate B1，2026-11-28 治理波存量燃尽）——`GRPCEndpointFactory.Close` / `HTTPEndpointFactory.Close` / `GRPCPool.Close` 从 `Close()` 改为 `Close(ctx context.Context) error`，组件方法体收编 sync.Once（重复调用首次之外立即返回；OffConfigChange/终态置位/关连接各子步本就幂等，行为等价），错误恒 nil。终态闸语义不变（closed 置位后存量端点闭包 / Get/Acquire 短路 ErrFactoryClosed / ErrPoolClosed）。迁移：调用点 `x.Close()` → `x.Close(ctx)`（无业务 ctx 用 context.Background()）。仓内调用点已同步（含测试）。注：工厂内部 `f.http.Close()`（httpx.Client）仍为现行签名，httpx 契约燃尽合并后随发版波切 `f.http.Close(ctx)`。
+- **BREAKING**（refactor）：三处 Close 对齐「Close(ctx) error + sync.Once」仓规（matrix-tools code_pattern_gate B1，oekit#262 台账项，2026-11-28 治理波存量燃尽）——`GRPCEndpointFactory.Close` / `HTTPEndpointFactory.Close` / `GRPCPool.Close` 从 `Close()` 改为 `Close(ctx context.Context) error`，组件方法体收编 sync.Once（重复调用首次之外立即返回；OffConfigChange/终态置位/关连接各子步本就幂等，行为等价），错误恒 nil。终态闸语义不变（closed 置位后存量端点闭包 / Get/Acquire 短路 ErrFactoryClosed / ErrPoolClosed）。迁移：调用点 `x.Close()` → `x.Close(ctx)`（无业务 ctx 用 context.Background()）。仓内调用点已同步（含测试）。注：工厂内部 `f.http.Close()`（httpx.Client）仍为现行签名，httpx 契约燃尽合并后随发版波切 `f.http.Close(ctx)`。
 
-- **BREAKING**（refactor）：删除 sony/gobreaker 直接依赖——熔断统一 concurrency/breaker 规范引擎（治理审计「双引擎」项，与 httpx#312 同波；关联 nns-endpoint#267）。`WithBreakerSettings(tmpl gobreaker.Settings)` 改为 `WithBreakerOptions(opts ...breaker.BreakerOption)`，per-service 首建即 `breaker.NewBreaker(kind+":"+service, opts...)`。迁移对照：
+- **BREAKING**（refactor）：删除 sony/gobreaker 直接依赖——熔断统一 concurrency/breaker 规范引擎（nns-endpoint#267，治理审计「双引擎」项，与 httpx#312 同波；关联 nns-endpoint#267）。`WithBreakerSettings(tmpl gobreaker.Settings)` 改为 `WithBreakerOptions(opts ...breaker.BreakerOption)`，per-service 首建即 `breaker.NewBreaker(kind+":"+service, opts...)`。迁移对照：
 
   | gobreaker.Settings（旧） | breaker 选项（新） |
   |---|---|
@@ -18,7 +18,7 @@
   | `IsSuccessful` | 无对应——失败判定固定 `breakerSuccessful`（4xx/调用方错误不计，#123/#124/#140 口径不变） |
 
 - 行为面（随引擎统一）：① `rejectIfCircuitOpen` 收敛为 `errors.Is(err, breaker.ErrCircuitOpen)` 单判——canonical 引擎 open 与 half-open（探测在飞）拒绝返回同一哨兵，`ErrTooManyRequests` 概念退役；② 状态迁移打点改经 `resilience.CircuitStateFromBreakerValue` 单源桥（#39），gobreaker 序编译期钉子换 `BreakerValue*` 消费侧钉子（metrics/resilience/breaker_compat.go 头部范式）；③ 熔断 Execute → `DoWithAcceptable(ctx, fn, breakerSuccessful)`，熔断包重试的层次、拒绝哨兵 `ErrCircuitOpen`、#97 拒绝不回写节点 done 均不变。
-- 附带：钉住的 httpx v0.15.0 仍携带 gobreaker（indirect），待 httpx 发版 + 地板抬升波彻底清出 go.sum。
+- 附带：钉住的 httpx v0.15.0 仍携带 gobreaker（indirect），已随 httpx v0.16.0 发版 + 本版地板抬升彻底清出 go.sum。地板全量随迁：httpx v0.16.0（Close(ctx) 契约，f.http.Close 迁移）、nns v0.13.0 + nns/nacos v0.1.0（facade 测试缝 nnsnacos.New，nns#289）、pkg v0.65.0、concurrency v0.42.0、logx v0.14.0、registry v0.10.0。
 
 ## [v0.5.3] — 2026-11-29
 

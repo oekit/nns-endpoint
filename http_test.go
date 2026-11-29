@@ -17,10 +17,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/protocol"
+	breaker "github.com/oekit/concurrency/breaker"
 	nnsclient "github.com/oekit/nns/client"
 	"github.com/oekit/nns/metadata"
 	"github.com/oekit/registry"
-	"github.com/sony/gobreaker"
 )
 
 // newHTTPFactoryWithTestServer starts an httptest server and builds a
@@ -363,7 +363,7 @@ func TestHTTPEndpoint_NoInstancesDoesNotTripBreaker(t *testing.T) {
 		t.Fatalf("MakeEndpoint: %v", err)
 	}
 
-	// 缩容到 0：连续调用次数远超默认 ReadyToTrip 阈值（连续失败 > 5），
+	// 缩容到 0：连续调用次数远超缺省 WithConsecutiveFailures(6)，
 	// 每次都必须保持 ErrNoInstances 错误形态
 	c.SetStaticInstances("svc-a", nil)
 	for i := 0; i < 10; i++ {
@@ -374,7 +374,7 @@ func TestHTTPEndpoint_NoInstancesDoesNotTripBreaker(t *testing.T) {
 	}
 
 	// 熔断器必须仍是 closed：发现层错误不构成熔断样本
-	if state := factory.breakers.getOrCreate("svc-a").State(); state != gobreaker.StateClosed {
+	if state := factory.breakers.getOrCreate("svc-a").State(); state != breaker.StateClosed {
 		t.Fatalf("expected breaker closed after 10 no-instance calls, got %v", state)
 	}
 

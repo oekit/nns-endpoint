@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"time"
 
+	breaker "github.com/oekit/concurrency/breaker"
 	retryhttpx "github.com/oekit/concurrency/retry/httpx"
 	"github.com/oekit/httpx"
 	"github.com/oekit/metrics/resilience"
 	pkgerrors "github.com/oekit/pkg/errors"
-	"github.com/sony/gobreaker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -21,16 +21,16 @@ import (
 // 不必同时 import 两个包。
 var ErrCircuitOpen = httpx.ErrCircuitOpen
 
-// rejectIfCircuitOpen 判定熔断 Execute 的错误是否熔断拒绝（#58）：
-// open 态 gobreaker 返回 ErrOpenState，half-open 态并发超 MaxRequests 返回
-// ErrTooManyRequests——同为熔断拒绝，一并映射 ErrCircuitOpen（errors.Is
-// 可判定）并计弹性指标 ObserveRejected。
+// rejectIfCircuitOpen 判定熔断 Do 的错误是否熔断拒绝（#58）：
+// canonical 引擎（concurrency/breaker）在 open 态与 half-open 态（挂起探测
+// 在飞）拒绝时返回同一哨兵 breaker.ErrCircuitOpen——映射 ErrCircuitOpen
+// （errors.Is 可判定）并计弹性指标 ObserveRejected。
 //
 // 非熔断拒绝返回 nil，调用方继续原错误路径。此前该映射在 HTTP/gRPC 两个
 // 工厂的 MakeEndpoint 里逐行重复、仅 kind 常量不同（#133）：#58 的映射规则
 // 再演进（如新增半开状态细分）需要同步两处——收敛为本单源。
 func rejectIfCircuitOpen(err error, service, kind string, m *resilience.Metrics) error {
-	if !errors.Is(err, gobreaker.ErrOpenState) && !errors.Is(err, gobreaker.ErrTooManyRequests) {
+	if !errors.Is(err, breaker.ErrCircuitOpen) {
 		return nil
 	}
 	if m != nil {
@@ -161,7 +161,8 @@ func nodeFaultErr(err error) error {
 	return err
 }
 
-// breakerSuccessful 是熔断器的默认 IsSuccessful 判定。
+// breakerSuccessful 是熔断 DoWithAcceptable 的默认 acceptable 判定
+// （acceptable 返回 true = 本次结果不计熔断失败）。
 //
 // 判定维度是错误归属（#123/#124/#140）：调用方错误（HTTP 1xx/3xx/4xx /
 // gRPC 调用方错误码 / 本地确定性编解码错误，见 callerFault）不计熔断

@@ -142,7 +142,7 @@ func retrySafe(req HTTPRequest) bool {
 }
 
 // NewHTTPEndpointFactory 根据服务客户端创建 HTTP 端点工厂实例。
-// opts 定制 per-service 熔断参数（WithBreakerSettings）、弹性指标
+// opts 定制 per-service 熔断参数（WithBreakerOptions）、弹性指标
 // （WithMetrics）等行为。
 func NewHTTPEndpointFactory(c *nnsclient.ServiceClient, opts ...EndpointFactoryOption) *HTTPEndpointFactory {
 	// httpx v0.8.12 起 NewClient 显式返回 error（httpx#83）；本工厂的
@@ -160,13 +160,13 @@ func NewHTTPEndpointFactory(c *nnsclient.ServiceClient, opts ...EndpointFactoryO
 		httpx.WithTracePropagation(),
 	)
 	cfg := newFactoryConfig(opts)
-	tmpl := newBreakerTemplate(httpMetricsKind, cfg)
+	tmpl := newBreakerTemplate(cfg)
 
 	f := &HTTPEndpointFactory{
 		client:        c,
 		http:          httpClient,
 		selectorCache: newSelectorCache(c, cfg.selector),
-		breakers:      newBreakerCache(tmpl.settingsFor),
+		breakers:      newBreakerCache(httpMetricsKind, tmpl),
 		metrics:       tmpl.metrics,
 	}
 
@@ -197,7 +197,7 @@ func (f *HTTPEndpointFactory) ResetSelector(serviceName string) {
 // 错误（序列化/解码/选点，#123）重试同一输入恒失败，同样不重试、不计
 // 熔断样本。attempt 间退避缺省 attemptBackoff，响应携带更长的
 // Retry-After 建议时取建议（#231），等待可被 ctx 取消中断（#203），每次
-// 尝试前复查父 ctx。熔断 Execute 包住整组尝试——一次调用计一次熔断样本
+// 尝试前复查父 ctx。熔断 Do 包住整组尝试——一次调用计一次熔断样本
 // （与 httpx.WithCircuitBreaker + WithRetryConfig 的层次结构一致），避免
 // 单次调用的多次尝试撑爆连续失败计数。每次尝试独立 per-attempt 超时
 // （timeout = req.Timeout / 服务治理 ReadTimeout / defaultCallTimeout，
@@ -205,7 +205,7 @@ func (f *HTTPEndpointFactory) ResetSelector(serviceName string) {
 // (1+Retry) × timeout + Σ attempt 间退避（每次为
 // max(attemptBackoff, Retry-After 建议)）。
 //
-// 分层边界（#96/#98）：实例发现与 selector 首建在 Execute 之外——
+// 分层边界（#96/#98）：实例发现与 selector 首建在熔断 Do 之外——
 // 「无实例」与「配置中心故障」都不是目标后端的故障，不构成熔断样本
 // （与 gRPC 路径的分层一致）。
 func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error) {
@@ -232,12 +232,12 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 		// WithTimeout(ctx, 0) 的立即 DeadlineExceeded
 		timeout := resolveCallTimeout(serviceName, req.Timeout, basic.ReadTimeout)
 
-		// #96：实例发现与 selector 首建在熔断 Execute 之外执行——熔断样本
+		// #96：实例发现与 selector 首建在熔断 Do 之外执行——熔断样本
 		// 只反映「对被选节点的真实调用」。此前 ErrNoInstances（服务缩容到 0
-		// 或注册中心短暂返回空）产生于 Execute 内部的 attemptOnce，无
+		// 或注册中心短暂返回空）产生于熔断 Do 内部的 attemptOnce，无
 		// statusError ⇒ 按网络错误计入熔断连续失败：第 7 次调用起被
 		// ErrCircuitOpen 掩盖，调用方无法区分「无后端」与「熔断打开」，服务
-		// 恢复出实例后最长 30s（breaker Timeout）内仍被拒。与 gRPC 路径
+		// 恢复出实例后最长一个冷却期（缺省 WithCooldown 30s）内仍被拒。与 gRPC 路径
 		// （发现/选点在熔断外，grpc.go）对齐。
 		instances, err := f.client.GetInstances(ctx, serviceName)
 		if err != nil {
@@ -249,14 +249,17 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 
 		// #98：selector 首建遇配置拉取失败会显式报错（不写缓存、下次调用
 		// 重试）——配置中心故障不属于目标服务的故障，同样不构成熔断样本，
-		// 放在 Execute 之外。
+		// 放在熔断 Do 之外。
 		sel, err := f.selectorCache.getOrCreate(ctx, serviceName)
 		if err != nil {
 			return nil, err
 		}
 		nodes := httpx.SelectorNodes(instances)
 
-		result, err := f.breakers.getOrCreate(serviceName).Execute(func() (any, error) {
+		// 熔断样本口径：一次调用（整组尝试）计一个样本，失败判定走
+		// breakerSuccessful（4xx 与调用方错误不计，#123/#124/#140）。
+		var result any
+		err = f.breakers.getOrCreate(serviceName).DoWithAcceptable(ctx, func() error {
 			var lastErr error
 			for attempt := 0; attempt <= retry; attempt++ {
 				// #203：每次尝试前复查父 ctx——调用方取消/超时后不再发起
@@ -264,23 +267,24 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 				// 重试预算）。已有 lastErr 时优先返回真实失败原因。
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					if lastErr != nil {
-						return nil, lastErr
+						return lastErr
 					}
-					return nil, ctxErr
+					return ctxErr
 				}
 				res, attemptErr := f.attemptOnce(ctx, sel, nodes, req, timeout)
 				if attemptErr == nil {
-					return res, nil
+					result = res
+					return nil
 				}
 				if !retryable(attemptErr) {
-					return nil, attemptErr
+					return attemptErr
 				}
 				// #231：重试前过幂等门——POST/PATCH 缺省不重放（显式
 				// Idempotent 声明除外）。方法门在 retryable 之后、真正
 				// 发起下一次尝试之前生效：首试永远执行，非幂等请求的
 				// 失败（含 5xx/网络错误）原样返回给调用方。
 				if !retrySafe(req) {
-					return nil, attemptErr
+					return attemptErr
 				}
 				lastErr = attemptErr
 				if attempt < retry {
@@ -294,17 +298,17 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 					// 携带 Retry-After 时按服务端建议等待，不再 50ms 内反复
 					// 重打限流窗口。
 					if !waitAttemptBackoff(ctx, attemptBackoffFor(attemptErr)) {
-						return nil, lastErr
+						return lastErr
 					}
 				}
 			}
-			return nil, lastErr
-		})
+			return lastErr
+		}, breakerSuccessful)
 		if err != nil {
 			// #58/#133：熔断拒绝映射收敛到 rejectIfCircuitOpen 单源——
-			// ErrOpenState 与 ErrTooManyRequests（half-open 态并发超
-			// MaxRequests）均映射 ErrCircuitOpen（含 ObserveRejected），
-			// 非熔断拒绝原样透出
+			// canonical 引擎的 open 态与 half-open 态（探测在飞）拒绝返回
+			// 同一哨兵 breaker.ErrCircuitOpen，映射 ErrCircuitOpen（含
+			// ObserveRejected），非熔断拒绝原样透出
 			if rejErr := rejectIfCircuitOpen(err, serviceName, httpMetricsKind, f.metrics); rejErr != nil {
 				return nil, rejErr
 			}

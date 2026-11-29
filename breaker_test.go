@@ -3,14 +3,15 @@ package endpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	breaker "github.com/oekit/concurrency/breaker"
 	nnsclient "github.com/oekit/nns/client"
 	"github.com/oekit/registry"
-	"github.com/sony/gobreaker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -19,7 +20,7 @@ import (
 // TestBreakerCache_PerServiceIsolation 验证熔断器按服务分片：
 // 同一服务复用同一熔断器，不同服务互相隔离。
 func TestBreakerCache_PerServiceIsolation(t *testing.T) {
-	bc := newBreakerCache(newBreakerTemplate("test", newFactoryConfig(nil)).settingsFor)
+	bc := newBreakerCache("test", newBreakerTemplate(newFactoryConfig(nil)))
 
 	a1 := bc.getOrCreate("svc-a")
 	a2 := bc.getOrCreate("svc-a")
@@ -32,18 +33,20 @@ func TestBreakerCache_PerServiceIsolation(t *testing.T) {
 		t.Fatal("expected different breaker instances for different services")
 	}
 
-	// 连续失败触发 svc-a 熔断
+	// 连续失败触发 svc-a 熔断（缺省 WithConsecutiveFailures(6)）
 	for i := 0; i < 10; i++ {
-		_, _ = a1.Execute(func() (any, error) { return nil, errors.New("boom") })
+		if err := a1.Do(context.Background(), func() error { return errors.New("boom") }); err == nil {
+			t.Fatal("expected failure sample")
+		}
 	}
-	if a1.State() != gobreaker.StateOpen {
+	if a1.State() != breaker.StateOpen {
 		t.Fatalf("expected svc-a breaker open, got %v", a1.State())
 	}
 	// svc-b 不受影响
-	if b.State() != gobreaker.StateClosed {
+	if b.State() != breaker.StateClosed {
 		t.Fatalf("expected svc-b breaker closed, got %v", b.State())
 	}
-	if _, err := b.Execute(func() (any, error) { return "ok", nil }); err != nil {
+	if err := b.Do(context.Background(), func() error { return nil }); err != nil {
 		t.Fatalf("svc-b should still execute, got: %v", err)
 	}
 }
@@ -82,7 +85,7 @@ func TestHTTPEndpoint_CircuitBreakerIsolatedPerService(t *testing.T) {
 		t.Fatalf("MakeEndpoint svc-b: %v", err)
 	}
 
-	// ReadyToTrip: ConsecutiveFailures > 5，6 次失败后熔断。
+	// 缺省 WithConsecutiveFailures(6)，6 次失败后熔断。
 	// mock 模式下服务配置取默认 ServiceBasic（Retry=3），每次调用在熔断
 	// 内换实例重试 3 次，但熔断只计一次样本（与 httpx breaker-outside-retry 对齐）。
 	var openErr error
@@ -146,32 +149,33 @@ func TestResetSelector_AppliesToExistingEndpoints(t *testing.T) {
 // TestRejectIfCircuitOpen 钉住 #133 收敛后的单源映射行为（HTTP/gRPC 两工厂
 // 共用，规则演进只改这一处）：
 //   - 非熔断拒绝（普通错误）→ nil，调用方继续原错误路径；
-//   - ErrOpenState → ErrCircuitOpen（errors.Is 可判定，带 service 上下文）；
-//   - ErrTooManyRequests（half-open 态并发超 MaxRequests）→ 同映射。
+//   - 熔断拒绝哨兵（canonical 引擎 open 与 half-open 探测在飞返回同一哨兵
+//     breaker.ErrCircuitOpen，含包装形态）→ ErrCircuitOpen（errors.Is 可判定，
+//     带 service 上下文）。
 func TestRejectIfCircuitOpen(t *testing.T) {
 	if got := rejectIfCircuitOpen(errors.New("boom"), "svc-a", httpMetricsKind, nil); got != nil {
 		t.Fatalf("non-breaker rejection must return nil, got: %v", got)
 	}
 
-	err := rejectIfCircuitOpen(gobreaker.ErrOpenState, "svc-a", httpMetricsKind, nil)
+	err := rejectIfCircuitOpen(breaker.ErrCircuitOpen, "svc-a", httpMetricsKind, nil)
 	if !errors.Is(err, ErrCircuitOpen) {
-		t.Fatalf("ErrOpenState must map to ErrCircuitOpen, got: %v", err)
+		t.Fatalf("breaker sentinel must map to ErrCircuitOpen, got: %v", err)
 	}
 	if !strings.Contains(err.Error(), "service=svc-a") {
 		t.Errorf("mapped error must carry service context, got: %v", err)
 	}
 
-	err = rejectIfCircuitOpen(gobreaker.ErrTooManyRequests, "svc-b", grpcMetricsKind, nil)
+	err = rejectIfCircuitOpen(fmt.Errorf("half-open busy: %w", breaker.ErrCircuitOpen), "svc-b", grpcMetricsKind, nil)
 	if !errors.Is(err, ErrCircuitOpen) {
-		t.Fatalf("ErrTooManyRequests must map to ErrCircuitOpen, got: %v", err)
+		t.Fatalf("wrapped breaker sentinel must map to ErrCircuitOpen, got: %v", err)
 	}
 }
 
 // TestGRPCEndpoint_CircuitBreakerOpenMapsToErrCircuitOpen 端到端验证 gRPC
 // 路径的熔断拒绝映射（#133，与 HTTP 侧
 // TestHTTPEndpoint_CircuitBreakerIsolatedPerService 对称）：svc-a 连续失败
-// 熔断后，下一次调用必须得到 ErrCircuitOpen（而非 gobreaker 的裸
-// ErrOpenState），且熔断拒绝发生在 done 回写之前（#97 语义不回退）。
+// 熔断后，下一次调用必须得到 ErrCircuitOpen（而非熔断器内部状态的裸错误），
+// 且熔断拒绝发生在 done 回写之前（#97 语义不回退）。
 func TestGRPCEndpoint_CircuitBreakerOpenMapsToErrCircuitOpen(t *testing.T) {
 	dialOpts := newBufconnGRPCServer(t, "nns.test.EchoService", map[string]func(ctx context.Context, req *wrapperspb.StringValue) (*wrapperspb.StringValue, error){
 		"Echo": func(_ context.Context, req *wrapperspb.StringValue) (*wrapperspb.StringValue, error) {
@@ -191,7 +195,7 @@ func TestGRPCEndpoint_CircuitBreakerOpenMapsToErrCircuitOpen(t *testing.T) {
 		t.Fatalf("MakeEndpoint: %v", err)
 	}
 
-	// ReadyToTrip: ConsecutiveFailures > 5，6 次失败（Internal 非调用方
+	// 缺省 WithConsecutiveFailures(6)：6 次失败（Internal 非调用方
 	// 错误，计熔断样本）后熔断打开；第 7 次调用被拒绝。
 	req := GRPCRequest{Request: wrapperspb.String("x"), Reply: &wrapperspb.StringValue{}}
 	var lastErr error

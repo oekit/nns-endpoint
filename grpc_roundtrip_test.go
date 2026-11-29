@@ -13,8 +13,8 @@ import (
 	"github.com/oekit/nns/metadata"
 	"github.com/oekit/registry"
 
+	breaker "github.com/oekit/concurrency/breaker"
 	"github.com/oekit/httpx/loadbalance"
-	"github.com/sony/gobreaker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -222,10 +222,11 @@ func TestGRPCEndpoint_BreakerRejectionSkipsNodeDone(t *testing.T) {
 	factory := newGRPCFactoryWithBufconn(t, dialOpts,
 		WithSelector(rec),
 		// 单次真实失败即 trip，且测试窗口内保持 open
-		WithBreakerSettings(gobreaker.Settings{
-			ReadyToTrip: func(counts gobreaker.Counts) bool { return counts.ConsecutiveFailures >= 1 },
-			Timeout:     time.Minute,
-		}),
+		WithBreakerOptions(
+			breaker.WithConsecutiveFailures(1),
+			breaker.WithCooldown(time.Minute),
+			breaker.WithForcePass(time.Hour), // open 态探活关到测试窗外
+		),
 	)
 	defer factory.Close()
 
@@ -359,7 +360,7 @@ func TestGRPCEndpoint_CallerErrorDoesNotTripBreaker(t *testing.T) {
 			t.Fatalf("caller error must not trip the breaker, got: %v", callErr)
 		}
 	}
-	if state := factory.breakers.getOrCreate("svc-a").State(); state != gobreaker.StateClosed {
+	if state := factory.breakers.getOrCreate("svc-a").State(); state != breaker.StateClosed {
 		t.Fatalf("expected breaker closed after 10 consecutive caller errors, got %v", state)
 	}
 }

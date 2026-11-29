@@ -96,8 +96,8 @@ func TestFactoryClose_UnregistersConfigChangeCallback_LeakRegression(t *testing.
 		t.Fatal("precondition: factories must be reachable before Close")
 	}
 
-	httpFactory.Close()
-	grpcFactory.Close()
+	httpFactory.Close(context.Background())
+	grpcFactory.Close(context.Background())
 	httpFactory, grpcFactory = nil, nil
 
 	// 双轮 GC：第一轮发现不可达并清除弱引用，第二轮兜底 finalizer/cleanup 时序
@@ -147,7 +147,7 @@ func TestHTTPEndpointFactoryClose_ConfigEventNoLongerResetsCache(t *testing.T) {
 	}
 
 	// Close 后：回调已注销，配置事件不再重置缓存（死工厂不被事件打扰）
-	factory.Close()
+	factory.Close(context.Background())
 	store.setContent(`{"lb":"roundrobin"}`)
 	store.fire(t, "svc-a")
 	sel3, err := factory.selectorCache.getOrCreate(ctx, "svc-a")
@@ -184,7 +184,7 @@ func TestGRPCEndpointFactoryClose_ConfigEventNoLongerResetsCache(t *testing.T) {
 		t.Fatal("config event must reset the selector cache while the factory is open")
 	}
 
-	factory.Close()
+	factory.Close(context.Background())
 	store.setContent(`{"lb":"roundrobin"}`)
 	store.fire(t, "svc-a")
 	sel3, err := factory.selectorCache.getOrCreate(ctx, "svc-a")
@@ -221,7 +221,7 @@ func TestHTTPEndpointFactoryClose_EndpointsRejected(t *testing.T) {
 		t.Fatalf("expected 1 backend hit before Close, got %d", hits.Load())
 	}
 
-	factory.Close()
+	factory.Close(context.Background())
 
 	_, err = ep(context.Background(), HTTPRequest{Method: http.MethodGet, Path: "/x"})
 	if !errors.Is(err, ErrFactoryClosed) {
@@ -235,7 +235,7 @@ func TestHTTPEndpointFactoryClose_EndpointsRejected(t *testing.T) {
 	}
 
 	// 重复 Close 幂等（含 f.http.Close）
-	factory.Close()
+	factory.Close(context.Background())
 }
 
 // TestFactoryClose_Idempotent 钉住重复 Close 边界：句柄注销幂等，两工厂
@@ -244,12 +244,12 @@ func TestFactoryClose_Idempotent(t *testing.T) {
 	c := newTestServiceClient(t)
 
 	httpFactory := NewHTTPEndpointFactory(c)
-	httpFactory.Close()
-	httpFactory.Close()
+	httpFactory.Close(context.Background())
+	httpFactory.Close(context.Background())
 
 	grpcFactory := NewGRPCEndpointFactory(c)
-	grpcFactory.Close()
-	grpcFactory.Close()
+	grpcFactory.Close(context.Background())
+	grpcFactory.Close(context.Background())
 }
 
 // mustRoundRobin 构造 roundrobin selector（仅用于类型名比对）。

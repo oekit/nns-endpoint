@@ -83,7 +83,7 @@ func TestHTTPEndpoint_MetricsRetryAndRejected(t *testing.T) {
 			breaker.WithForcePass(time.Hour), // open 态探活关到测试窗外
 		),
 	)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -127,7 +127,7 @@ func TestHTTPEndpoint_MetricsRetryAndRejected(t *testing.T) {
 func TestGRPCEndpoint_MetricsNotEnabled(t *testing.T) {
 	c := nnsclient.New(nnsclient.WithMockMode(true))
 	f := NewGRPCEndpointFactory(c)
-	defer f.Close()
+	defer f.Close(context.Background())
 	if f.metrics != nil {
 		t.Fatal("expected nil metrics when WithMetrics not set")
 	}

@@ -127,7 +127,7 @@ func TestGRPCEndpoint_InvokeRoundTrip(t *testing.T) {
 
 	rec := &recordingSelector{}
 	factory := newGRPCFactoryWithBufconn(t, dialOpts, WithSelector(rec))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a", dialOpts...)
 	if err != nil {
@@ -175,7 +175,7 @@ func TestGRPCEndpoint_InvokeFailureReportsDone(t *testing.T) {
 
 	rec := &recordingSelector{}
 	factory := newGRPCFactoryWithBufconn(t, dialOpts, WithSelector(rec))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a", dialOpts...)
 	if err != nil {
@@ -228,7 +228,7 @@ func TestGRPCEndpoint_BreakerRejectionSkipsNodeDone(t *testing.T) {
 			breaker.WithForcePass(time.Hour), // open 态探活关到测试窗外
 		),
 	)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a", dialOpts...)
 	if err != nil {
@@ -287,7 +287,7 @@ func TestGRPCEndpoint_CallerErrorNotChargedToNode(t *testing.T) {
 
 	rec := &recordingSelector{}
 	factory := newGRPCFactoryWithBufconn(t, dialOpts, WithSelector(rec))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a", dialOpts...)
 	if err != nil {
@@ -340,7 +340,7 @@ func TestGRPCEndpoint_CallerErrorDoesNotTripBreaker(t *testing.T) {
 	})
 
 	factory := newGRPCFactoryWithBufconn(t, dialOpts)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a", dialOpts...)
 	if err != nil {
@@ -374,7 +374,7 @@ func TestGRPCEndpoint_ReplyAndRequestValidation(t *testing.T) {
 		nnsclient.WithStaticInstances("svc-a", []registry.Instance{{IP: "127.0.0.1", Port: 1}}),
 	)
 	factory := NewGRPCEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {

@@ -21,7 +21,7 @@ import (
 // point of the pool — without it, every RPC would pay the dial cost.
 func TestGRPCPool_Get_CachesConnection(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	// Use a real routable address (127.0.0.1:0 is a kernel-chosen port —
 	// not a real server, but NewClient is non-blocking, so this works
@@ -49,7 +49,7 @@ func TestGRPCPool_Get_CachesConnection(t *testing.T) {
 // path: a different address must produce a different *grpc.ClientConn.
 func TestGRPCPool_Get_DifferentAddressDifferentConn(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	conn1, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
 	if err != nil {
@@ -73,7 +73,7 @@ func TestGRPCPool_Get_DifferentAddressDifferentConn(t *testing.T) {
 // unary interceptor (a non-deprecated option) to exercise the path.
 func TestGRPCPool_Get_RespectsExtraOptions(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	called := false
 	interceptor := func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
@@ -110,7 +110,7 @@ func TestGRPCPool_Close_ClearsAllConnections(t *testing.T) {
 		t.Fatalf("Get before close: %v", err)
 	}
 
-	pool.Close()
+	pool.Close(context.Background())
 
 	// After Close, the old conn should report Shutdown state.
 	state := conn1.GetState()
@@ -132,7 +132,7 @@ func TestGRPCPool_Close_ClearsAllConnections(t *testing.T) {
 // 显式传入 insecure 凭据则正常建连。
 func TestGRPCPool_Get_RequiresExplicitCredentials(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	// 不传凭据：显式报错，而非静默明文
 	_, err := pool.Get(context.Background(), "127.0.0.1:0")
@@ -159,7 +159,7 @@ func TestGRPCPool_Get_RequiresExplicitCredentials(t *testing.T) {
 // create a fresh connection.
 func TestGRPCPool_Get_AfterShutdownRecreates(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	conn1, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
 	if err != nil {
@@ -187,7 +187,7 @@ func TestGRPCPool_Get_AfterShutdownRecreates(t *testing.T) {
 func TestGRPCEndpoint_MakeEndpoint_InvalidRequestType(t *testing.T) {
 	c := newTestServiceClient(t)
 	factory := NewGRPCEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -208,7 +208,7 @@ func TestGRPCEndpoint_MakeEndpoint_InvalidRequestType(t *testing.T) {
 func TestGRPCEndpoint_ResetSelector(t *testing.T) {
 	c := newTestServiceClient(t)
 	factory := NewGRPCEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	b1, _ := factory.selectorCache.getOrCreate(context.Background(), "svc-a")
 	factory.ResetSelector("svc-a")
@@ -231,7 +231,7 @@ func TestGRPCEndpoint_Close(t *testing.T) {
 		t.Fatalf("pool.Get: %v", err)
 	}
 	defer conn.Close()
-	factory.Close()
+	factory.Close(context.Background())
 	// #148：工厂 Close 后池登记终态——再 Get 显式报错，不静默新建。
 	_, err = factory.pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
 	if !errors.Is(err, ErrPoolClosed) {
@@ -263,7 +263,7 @@ func newTestClientConn(t *testing.T, addr string) *grpc.ClientConn {
 // 仍会把已关闭连接返回给调用方。
 func TestGRPCPool_Touch_IdentityCheck(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const addr = "svc:1"
 	entry := &connEntry{conn: newTestClientConn(t, "127.0.0.1:1"), lastUsed: time.Now().Add(-time.Second)}
@@ -326,7 +326,7 @@ func TestGRPCPool_Touch_IdentityCheck(t *testing.T) {
 // 可能立即关闭该连接，对返回值的断言本身存在无法消除的竞态。
 func TestGRPCPool_Touch_ConcurrentReplaceRetry(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const (
 		addr             = "127.0.0.1:9"
@@ -415,7 +415,7 @@ func TestGRPCPool_Acquire_SparesInFlightFromIdleEvict(t *testing.T) {
 
 	pool := NewGRPCPool()
 	pool.idleTTL = 250 * time.Millisecond
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const addr = "127.0.0.1:1"
 	conn, err := pool.Acquire(context.Background(), addr, dialOpts...)
@@ -489,7 +489,7 @@ func TestGRPCPool_Acquire_FullPoolEvictSkipsInFlight(t *testing.T) {
 
 	pool := NewGRPCPool(1)
 	pool.idleTTL = 250 * time.Millisecond
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const (
 		addrA = "10.9.0.1:1"
@@ -551,7 +551,7 @@ func TestGRPCPool_Acquire_FullPoolEvictSkipsInFlight(t *testing.T) {
 // LRU 选择。
 func TestGRPCPool_FullPoolEvictsLRU(t *testing.T) {
 	pool := newGRPCPool(2, time.Hour)
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const (
 		addrA = "10.10.0.1:1"
@@ -602,7 +602,7 @@ func TestGRPCPool_FullPoolEvictsLRU(t *testing.T) {
 // 让位；全部在用才拒绝创建。
 func TestGRPCPool_FullPoolLRUSkipsInFlight(t *testing.T) {
 	pool := newGRPCPool(2, time.Hour)
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const (
 		addrA = "10.10.1.1:1"
@@ -648,7 +648,7 @@ func TestGRPCPool_FullPoolLRUSkipsInFlight(t *testing.T) {
 func TestGRPCFactory_PoolOptions(t *testing.T) {
 	factory := NewGRPCEndpointFactory(newTestServiceClient(t),
 		WithPoolMaxSize(7), WithPoolIdleTTL(2*time.Minute))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	if got := factory.pool.maxSize; got != 7 {
 		t.Errorf("pool maxSize = %d, want 7", got)
@@ -686,7 +686,7 @@ func TestGRPCFactory_PoolOptionsInvalidPanic(t *testing.T) {
 // 连接缓存，且在途引用随配对 Acquire/Release 增减、Get（无引用借出）不动账。
 func TestGRPCPool_Acquire_ReusesCachedConnection(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const addr = "10.9.2.1:1"
 	conn1, err := pool.Acquire(context.Background(), addr, withTestInsecureCreds())
@@ -725,7 +725,7 @@ func TestGRPCPool_Acquire_ReusesCachedConnection(t *testing.T) {
 //   - 归还后过期 → 连接重新参与空闲驱逐。
 func TestGRPCPool_Release_IdentityCheck(t *testing.T) {
 	pool := NewGRPCPool()
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const addr = "10.9.1.1:1"
 	conn, err := pool.Acquire(context.Background(), addr, withTestInsecureCreds())
@@ -777,7 +777,7 @@ func TestGRPCPool_Release_IdentityCheck(t *testing.T) {
 // 而是按 LRU 淘汰最旧空闲条目、创建新连接（滚动发布地址快速轮换的场景）。
 func TestGRPCPool_Create_FullPoolEvictsFreshFree(t *testing.T) {
 	pool := NewGRPCPool(1)
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const (
 		addrA = "10.0.0.1:1"
@@ -815,7 +815,7 @@ func TestGRPCPool_Create_FullPoolEvictsFreshFree(t *testing.T) {
 // Get(同 addr) 路径生效，池被陈旧连接占满时新地址一律 max size reached。
 func TestGRPCPool_Create_FullPoolEvictsIdleOtherAddr(t *testing.T) {
 	pool := NewGRPCPool(2)
-	defer pool.Close()
+	defer pool.Close(context.Background())
 
 	const (
 		addrA = "10.0.0.1:1" // 旧实例（滚动发布后无人再访问）
@@ -912,7 +912,7 @@ func (s *erroringSelector) Select(context.Context, []loadbalance.Node, ...loadba
 func TestGRPCEndpoint_SelectFailureIsLocalError(t *testing.T) {
 	c := newTestServiceClient(t)
 	factory := NewGRPCEndpointFactory(c, WithSelector(&erroringSelector{err: errors.New("all nodes filtered out")}))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -972,14 +972,14 @@ func TestGRPCEndpoint_AcquireFailureDoesNotPenalizeNode(t *testing.T) {
 		node:  &stubNode{addr: "127.0.0.1:1"},
 		dones: &dones,
 	}))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
 		t.Fatalf("MakeEndpoint: %v", err)
 	}
 
-	factory.pool.Close()
+	factory.pool.Close(context.Background())
 
 	_, callErr := ep(context.Background(), GRPCRequest{
 		GrpcServiceName: "helloworld.Greeter",

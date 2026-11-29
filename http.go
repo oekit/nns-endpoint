@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -59,7 +60,8 @@ type HTTPEndpointFactory struct {
 	// closed 是工厂的终态登记（#231，与 gRPC 工厂 #148 对齐）：Close 置位
 	// 后存量端点闭包短路返回 ErrFactoryClosed，不再触达底层 HTTP 客户端。
 	// atomic：端点闭包读不持工厂锁，与 Close 无同一把锁的 happens-before。
-	closed atomic.Bool
+	closed    atomic.Bool
+	closeOnce sync.Once // Close 防重入（仓规「Close + sync.Once」守卫落在组件自身方法体）
 }
 
 // metricsKind 是本工厂在弹性指标里的 kind 标签值。
@@ -348,11 +350,21 @@ func (f *HTTPEndpointFactory) attemptOnce(ctx context.Context, sel loadbalance.S
 // 声称「Hertz 连接池无显式释放 API」与事实不符，反复重建工厂会泄漏空闲
 // 连接）。OffConfigChange 与 httpx.Client.Close 均幂等，Close 可安全重复
 // 调用。
-func (f *HTTPEndpointFactory) Close() {
-	f.closed.Store(true)
-	f.client.OffConfigChange(f.configChangeHandle)
-	f.configChangeHandle = nil
-	f.http.Close()
+//
+// 签名即仓规「Close(ctx) error」单入口（2026-11-28 治理波 B1 契约燃尽）：
+// 重复调用收编进组件自身 sync.Once（首次之外立即返回，各子步本就幂等，
+// 行为等价）；ctx 暂不参与有界化——OffConfigChange 与 httpx.Client.Close
+// 均为同步无等待释放（后者亦无排空窗口），错误恒 nil。注：f.http.Close
+// 仍为 httpx 现行 Close() 签名；httpx 契约燃尽（Close(ctx) error）合并
+// 后随发版波切 f.http.Close(ctx)。
+func (f *HTTPEndpointFactory) Close(_ context.Context) error {
+	f.closeOnce.Do(func() {
+		f.closed.Store(true)
+		f.client.OffConfigChange(f.configChangeHandle)
+		f.configChangeHandle = nil
+		f.http.Close()
+	})
+	return nil
 }
 
 // joinEndpointURL 把实例地址与请求 path 拼成完整 URL，拼接前归一分隔符

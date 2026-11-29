@@ -61,7 +61,7 @@ func TestHTTPEndpoint_ClientErrorNotTripBreaker(t *testing.T) {
 		hits.Add(1)
 		w.WriteHeader(http.StatusBadRequest)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -112,7 +112,7 @@ func TestHTTPEndpoint_RetryOnNextInstance(t *testing.T) {
 			func() (string, int) { return goodHost, goodPort },
 		},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -146,7 +146,7 @@ func TestHTTPEndpoint_RetryExhaustedReturnsLastError(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(2), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return host, port }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -188,7 +188,7 @@ func TestWithBreakerSettings_CustomReadyToTrip(t *testing.T) {
 		breaker.WithCooldown(50*time.Millisecond),
 		breaker.WithForcePass(time.Hour), // open 态探活关到测试窗外
 	))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -222,7 +222,7 @@ func TestHTTPEndpoint_DecodeErrorNotRetried(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(2), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return host, port }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -253,7 +253,7 @@ func TestHTTPEndpoint_DecodeErrorDoesNotTripBreaker(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, `not-json`)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -285,7 +285,7 @@ func TestHTTPEndpoint_EmptyBodyWithResultSucceeds(t *testing.T) {
 		hits.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -319,7 +319,7 @@ func TestHTTPEndpoint_MarshalErrorDoesNotTripBreaker(t *testing.T) {
 		hits.Add(1)
 		w.WriteHeader(http.StatusOK)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -378,7 +378,7 @@ func TestHTTPEndpoint_ClientErrorNotChargedToNode(t *testing.T) {
 		t.Fatalf("LoadDepService: %v", err)
 	}
 	factory := NewHTTPEndpointFactory(c, WithSelector(rec))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -443,7 +443,7 @@ func TestHTTPEndpoint_RedirectDoesNotTripBreaker(t *testing.T) {
 		t.Fatalf("LoadDepService: %v", err)
 	}
 	factory := NewHTTPEndpointFactory(c, WithSelector(rec))
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -489,7 +489,7 @@ func TestHTTPEndpoint_429Retried(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(1), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return parseHostPort(ratelimitedServer(t, &hits, &seq)) }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -529,7 +529,7 @@ func TestHTTPEndpoint_NonIdempotentPostNotRetried(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(2), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return host, port }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -567,7 +567,7 @@ func TestHTTPEndpoint_ExplicitIdempotentPostRetried(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(1), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return parseHostPort(srv.URL) }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -614,7 +614,7 @@ func TestHTTPEndpoint_429RetryAfterHint(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(1), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return parseHostPort(srv.URL) }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -689,7 +689,7 @@ func TestHTTPEndpoint_ParentCtxCancelStopsRetry(t *testing.T) {
 		factory := newFactoryWithServers(t, localServiceConfig(2), map[string][]func() (string, int){
 			"svc-a": {func() (string, int) { return parseHostPort(srv.URL) }},
 		})
-		defer factory.Close()
+		defer factory.Close(context.Background())
 
 		ep, err := factory.MakeEndpoint("svc-a")
 		if err != nil {
@@ -718,7 +718,7 @@ func TestHTTPEndpoint_ParentCtxCancelStopsRetry(t *testing.T) {
 		factory := newFactoryWithServers(t, localServiceConfig(2), map[string][]func() (string, int){
 			"svc-a": {func() (string, int) { return parseHostPort(srv.URL) }},
 		})
-		defer factory.Close()
+		defer factory.Close(context.Background())
 
 		ep, err := factory.MakeEndpoint("svc-a")
 		if err != nil {
@@ -754,7 +754,7 @@ func TestHTTPEndpoint_BackoffBetweenAttempts(t *testing.T) {
 	factory := newFactoryWithServers(t, localServiceConfig(1), map[string][]func() (string, int){
 		"svc-a": {func() (string, int) { return parseHostPort(srv.URL) }},
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {

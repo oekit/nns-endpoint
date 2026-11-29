@@ -3,48 +3,48 @@ package endpoint
 import (
 	"time"
 
+	breaker "github.com/oekit/concurrency/breaker"
 	"github.com/oekit/httpx/loadbalance"
+	"github.com/oekit/logx"
 	"github.com/oekit/metrics/resilience"
 	prom "github.com/prometheus/client_golang/prometheus"
-	"github.com/sony/gobreaker"
 )
 
-// 编译期断言：gobreaker.State 与 resilience.CircuitState 的数值必须一致。
-//
-// 钉子放在**消费侧**——谁改动 resilience 侧的数值，nns-endpoint 立刻编译红，
-// 而不是运行期把熔断状态标签悄悄记反（熔断打开被记成 half_open）。
+// 编译期钉子（消费侧，范式见 metrics/resilience/breaker_compat.go 头部）：
+// 钉住 concurrency/breaker.State 的数值序与本桥 BreakerValue* 镜像一致——
+// breaker 数值序一旦调整，本仓构建期即失败，而不是运行期把 open 记成
+// half_open（指标说谎）。
 //
 // 手法：数组长度必须为 0，差值非 0 即编译失败（正负都拦得住）。
-// 不用 `uint8(差值)` 形态——它只在差值为**负**时报错，resilience 侧把 2
-// 改成 3 会静默通过（uint8(1) 是合法常量），标签从此错位。
 //
-// 这条断言不是形式主义：gobreaker 与 concurrency/breaker 的状态序号**相反**
-// （gobreaker: HalfOpen=1/Open=2；concurrency/breaker: Open=1/HalfOpen=2），
-// 而 resilience.CircuitState 跟的是 gobreaker 那一套。谁把熔断实现换成
-// concurrency/breaker 供给、却不改这里的转换，标签会立刻错位——钉子让那种
-// 改动**编译期就红**，而不是上线后才发现监控数据在说反话。
+// 这条钉子是 gobreaker 时代同型断言（gobreaker.State ↔ resilience.CircuitState，
+// 两者序相反：gobreaker HalfOpen=1/Open=2）的继任者：熔断引擎统一为
+// concurrency/breaker（双引擎合一）后，breaker.State → resilience.CircuitState
+// 的转换只走 resilience.CircuitStateFromBreakerValue 单源桥，本钉子钉的是桥
+// 输入侧的数值序。
 var (
-	_ [0]struct{} = [int(resilience.CircuitStateClosed) - int(gobreaker.StateClosed)]struct{}{}
-	_ [0]struct{} = [int(resilience.CircuitStateHalfOpen) - int(gobreaker.StateHalfOpen)]struct{}{}
-	_ [0]struct{} = [int(resilience.CircuitStateOpen) - int(gobreaker.StateOpen)]struct{}{}
+	_ [0]struct{} = [resilience.BreakerValueClosed - int(breaker.StateClosed)]struct{}{}
+	_ [0]struct{} = [resilience.BreakerValueOpen - int(breaker.StateOpen)]struct{}{}
+	_ [0]struct{} = [resilience.BreakerValueHalfOpen - int(breaker.StateHalfOpen)]struct{}{}
 )
 
-// defaultBreakerSettings 是 per-service 熔断器的默认参数
-// （v0.30.0 前为硬编码，此后作为 WithBreakerSettings 未覆盖项的缺省值）。
-func defaultBreakerSettings() gobreaker.Settings {
-	return gobreaker.Settings{
-		MaxRequests: 3,
-		Interval:    10 * time.Second,
-		Timeout:     30 * time.Second,
-		ReadyToTrip: func(counts gobreaker.Counts) bool {
-			return counts.ConsecutiveFailures > 5
-		},
+// defaultBreakerOptions 是 per-service 熔断器的默认参数（breaker.BreakerOption
+// 模板；v0.30.0 前为硬编码，此后作为 WithBreakerOptions 未覆盖项的缺省值）。
+//
+// 与旧 gobreaker 缺省的映射：ReadyToTrip(ConsecutiveFailures > 5) →
+// WithConsecutiveFailures(6)；Timeout 30s（open→half-open）→ WithCooldown(30s)；
+// Interval 10s（closed 计数窗）→ canonical 缺省统计窗恰为 DefaultWindow=10s，
+// 无需显式选项；MaxRequests 无对应（canonical 半开同时只放一个挂起探测）。
+func defaultBreakerOptions() []breaker.BreakerOption {
+	return []breaker.BreakerOption{
+		breaker.WithConsecutiveFailures(6),
+		breaker.WithCooldown(30 * time.Second),
 	}
 }
 
 // factoryConfig 是端点工厂的可配置项。
 type factoryConfig struct {
-	breakerTmpl gobreaker.Settings
+	breakerOpts []breaker.BreakerOption
 	metrics     *resilience.Metrics
 	// selector 非空时全服务共用该节点选择器（WithSelector 注入），
 	// 覆盖服务治理配置中的 lb 策略。
@@ -58,17 +58,21 @@ type factoryConfig struct {
 // EndpointFactoryOption 是端点工厂（HTTP/gRPC）的配置函数类型。
 type EndpointFactoryOption func(*factoryConfig)
 
-// WithBreakerSettings 设置 per-service 熔断器的参数模板。
+// WithBreakerOptions 设置 per-service 熔断器的 breaker.BreakerOption 模板
+// （BREAKING：旧 `WithBreakerSettings(gobreaker.Settings)` 随 sony/gobreaker
+// 依赖一并删除；熔断引擎统一为 concurrency/breaker——矩阵规范引擎）。
 //
-// 数值字段（MaxRequests/Interval/Timeout）整体取模板值——0 是 gobreaker
-// 的合法显式语义（如 Interval 0 = 计数器跨窗口累计），不做零值回填；
-// 函数字段（ReadyToTrip/OnStateChange/IsSuccessful）为 nil 时沿用工厂默认。
+// 模板在工厂内按服务实例化：每次 per-service 首建即
+// `breaker.NewBreaker(kind+":"+service, opts...)`。失败判定固定为
+// "4xx 不计熔断失败"（breakerSuccessful：调用方请求错误与对端健康无关）。
 //
-// 未传 IsSuccessful 时默认判定为"4xx 不计熔断失败"（调用方请求错误与
-// 对端健康无关）；显式传入则完全接管失败判定。
-func WithBreakerSettings(tmpl gobreaker.Settings) EndpointFactoryOption {
+// 槽位说明：工厂占用结构化迁移事件槽位（WithBreakerStateChangeEvent）做
+// 迁移日志与 resilience 指标打点（最后应用、不被模板漂移）；自定义迁移回调
+// 请用 WithBreakerStateChangeHandler（legacy 槽位，与事件槽位并存、各自独立
+// 触发）——在模板里再传 WithBreakerStateChangeEvent 会被工厂接线覆盖。
+func WithBreakerOptions(opts ...breaker.BreakerOption) EndpointFactoryOption {
 	return func(c *factoryConfig) {
-		c.breakerTmpl = tmpl
+		c.breakerOpts = opts
 	}
 }
 
@@ -132,62 +136,72 @@ func WithMetrics(reg prom.Registerer, namespace string) EndpointFactoryOption {
 	}
 }
 
-// breakerTemplate 聚合"服务名 → Settings"构造器与工厂级共享态（弹性指标）。
+// breakerTemplate 聚合"服务名 → breaker.Breaker"构造模板与工厂级共享态
+// （弹性指标）。
 type breakerTemplate struct {
-	settingsFor func(serviceName string) gobreaker.Settings
-	metrics     *resilience.Metrics
+	opts    []breaker.BreakerOption // WithBreakerOptions 的用户模板
+	metrics *resilience.Metrics
 }
 
 // newFactoryConfig 合并默认参数与用户选项。
 func newFactoryConfig(opts []EndpointFactoryOption) *factoryConfig {
-	cfg := &factoryConfig{breakerTmpl: defaultBreakerSettings()}
+	cfg := &factoryConfig{breakerOpts: defaultBreakerOptions()}
 	for _, opt := range opts {
 		opt(cfg)
 	}
 	return cfg
 }
 
-// newBreakerTemplate 从 factoryConfig 构造带指标的熔断模板。
-// Name 由工厂覆盖为 "kind:service"，保证熔断器实例可按名称观测。
-func newBreakerTemplate(kind string, cfg *factoryConfig) breakerTemplate {
-	def := defaultBreakerSettings()
-	tmpl := cfg.breakerTmpl
-	metrics := cfg.metrics
+// newBreakerTemplate 从 factoryConfig 构造熔断模板（kind 由 breakerCache
+// 注入，熔断器名固定 "kind:service"，保证实例可按名称观测）。
+func newBreakerTemplate(cfg *factoryConfig) breakerTemplate {
+	return breakerTemplate{opts: cfg.breakerOpts, metrics: cfg.metrics}
+}
 
-	build := func(serviceName string) gobreaker.Settings {
-		s := def
-		s.Name = kind + ":" + serviceName
-		s.MaxRequests = tmpl.MaxRequests
-		s.Interval = tmpl.Interval
-		s.Timeout = tmpl.Timeout
-		if tmpl.ReadyToTrip != nil {
-			s.ReadyToTrip = tmpl.ReadyToTrip
-		}
-		userOnStateChange := tmpl.OnStateChange
-		if metrics != nil {
-			// 新建熔断器初始态必为 closed；显式置 0 让 gauge series 从创建即存在
-			metrics.ObserveBreakerStateTyped(serviceName, kind, resilience.CircuitStateClosed)
-		}
-		// 状态迁移始终留痕（logx 结构化），与 httpx.WithCircuitBreaker 的默认行为对齐
-		s.OnStateChange = func(name string, from, to gobreaker.State) {
-			epLog.Warn("circuit breaker state change", "breaker", name, "from", from, "to", to)
-			if metrics != nil {
-				// 类型化传递：状态不再以裸 int 跨模块流转。转换安全性由本文件
-				// 顶部的编译期钉子保证（gobreaker.State 与
-				// resilience.CircuitState 数值必须一致，否则此处编译失败）。
-				metrics.ObserveTransitionTyped(serviceName, kind,
-					resilience.CircuitState(from), resilience.CircuitState(to))
-			}
-			if userOnStateChange != nil {
-				userOnStateChange(name, from, to)
-			}
-		}
-		if tmpl.IsSuccessful != nil {
-			s.IsSuccessful = tmpl.IsSuccessful
-		} else {
-			s.IsSuccessful = breakerSuccessful
-		}
-		return s
+// newBreaker 实例化一个 per-service 熔断器：用户模板选项先应用，工厂观测
+// 接线（结构化迁移事件槽位）最后应用——迁移打点不随模板漂移；用户自定义
+// 迁移回调走 WithBreakerStateChangeHandler（legacy 槽位，并存独立触发）。
+//
+// 失败判定不在模板层（canonical 引擎的 acceptable 是每次 Do 调用参数），
+// 由 HTTP/gRPC 两个工厂经 DoWithAcceptable 统一传入 breakerSuccessful
+// （4xx 不计熔断失败）。
+func (t breakerTemplate) newBreaker(kind, serviceName string) breaker.Breaker {
+	opts := make([]breaker.BreakerOption, 0, len(t.opts)+1)
+	opts = append(opts, t.opts...)
+	opts = append(opts, breaker.WithBreakerStateChangeEvent(t.observeTransition(kind, serviceName)))
+
+	if t.metrics != nil {
+		// 新建熔断器初始态必为 closed；显式置 0 让 gauge series 从创建即存在
+		t.metrics.ObserveBreakerStateTyped(serviceName, kind, resilience.CircuitStateClosed)
 	}
-	return breakerTemplate{settingsFor: build, metrics: metrics}
+	return breaker.NewBreaker(kind+":"+serviceName, opts...)
+}
+
+// observeTransition 是工厂占用的结构化迁移事件接线：状态迁移始终留痕
+// （logx 结构化，与 httpx 熔断观测的默认行为对齐）+ resilience 迁移指标
+// （breaker.State → resilience.CircuitState 经 CircuitStateFromBreakerValue
+// 单源桥转换，数值序钉子见本文件顶部）。
+func (t breakerTemplate) observeTransition(kind, serviceName string) func(breaker.StateChangeEvent) {
+	return func(ev breaker.StateChangeEvent) {
+		epLog.Warn("circuit breaker state change", "breaker", ev.Meta.Name,
+			"from", ev.From.String(), "to", ev.To.String())
+		if t.metrics == nil {
+			return
+		}
+		from, err := resilience.CircuitStateFromBreakerValue(int(ev.From))
+		if err != nil {
+			// canonical 引擎不会产生界外状态；自定义实现违约时不得静默归
+			// closed（指标说谎），记 Warn 跳过该次迁移打点
+			epLog.Warn("circuit breaker returned invalid state, skip transition metric",
+				"breaker", ev.Meta.Name, logx.ErrKey, err)
+			return
+		}
+		to, err := resilience.CircuitStateFromBreakerValue(int(ev.To))
+		if err != nil {
+			epLog.Warn("circuit breaker returned invalid state, skip transition metric",
+				"breaker", ev.Meta.Name, logx.ErrKey, err)
+			return
+		}
+		t.metrics.ObserveTransitionTyped(serviceName, kind, from, to)
+	}
 }

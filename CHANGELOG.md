@@ -2,6 +2,22 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [Unreleased]
+
+- **BREAKING**（refactor）：删除 sony/gobreaker 直接依赖——熔断统一 concurrency/breaker 规范引擎（治理审计「双引擎」项，与 httpx#312 同波；关联 nns-endpoint#267）。`WithBreakerSettings(tmpl gobreaker.Settings)` 改为 `WithBreakerOptions(opts ...breaker.BreakerOption)`，per-service 首建即 `breaker.NewBreaker(kind+":"+service, opts...)`。迁移对照：
+
+  | gobreaker.Settings（旧） | breaker 选项（新） |
+  |---|---|
+  | `ReadyToTrip: counts.ConsecutiveFailures > 5`（缺省） | `WithConsecutiveFailures(6)`（缺省，数值语义逐字对齐） |
+  | `Timeout`（open→half-open） | `WithCooldown(d)`（缺省 30s 不变） |
+  | `Interval`（closed 计数窗） | 缺省即 canonical `DefaultWindow`=10s，无需显式选项；定制走 `WithBreakerWindow(size, interval)` |
+  | `MaxRequests` | 无对应——canonical 半开同时只放一个挂起探测 |
+  | `OnStateChange` | 模板里 `WithBreakerStateChangeHandler`（工厂占用 `WithBreakerStateChangeEvent` 槽位做迁移日志+指标） |
+  | `IsSuccessful` | 无对应——失败判定固定 `breakerSuccessful`（4xx/调用方错误不计，#123/#124/#140 口径不变） |
+
+- 行为面（随引擎统一）：① `rejectIfCircuitOpen` 收敛为 `errors.Is(err, breaker.ErrCircuitOpen)` 单判——canonical 引擎 open 与 half-open（探测在飞）拒绝返回同一哨兵，`ErrTooManyRequests` 概念退役；② 状态迁移打点改经 `resilience.CircuitStateFromBreakerValue` 单源桥（#39），gobreaker 序编译期钉子换 `BreakerValue*` 消费侧钉子（metrics/resilience/breaker_compat.go 头部范式）；③ 熔断 Execute → `DoWithAcceptable(ctx, fn, breakerSuccessful)`，熔断包重试的层次、拒绝哨兵 `ErrCircuitOpen`、#97 拒绝不回写节点 done 均不变。
+- 附带：钉住的 httpx v0.15.0 仍携带 gobreaker（indirect），待 httpx 发版 + 地板抬升波彻底清出 go.sum。
+
 ## [v0.5.3] — 2026-11-29
 
 - build: 矩阵依赖地板对齐（registry v0.9.0、core v0.19.0、tracing v0.5.0、pkg v0.62.0 等）——治理发版波连带，零行为变化。

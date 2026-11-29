@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	breaker "github.com/oekit/concurrency/breaker"
 	"github.com/oekit/metrics/resilience"
 	nnsclient "github.com/oekit/nns/client"
 	"github.com/oekit/registry"
 	prom "github.com/prometheus/client_golang/prometheus"
-	"github.com/sony/gobreaker"
 )
 
 // metricValue 从 Registry 黑盒采集指定 metric + labels 的值（单值 gauge/counter）。
@@ -77,10 +77,11 @@ func TestHTTPEndpoint_MetricsRetryAndRejected(t *testing.T) {
 	}
 	factory := NewHTTPEndpointFactory(c,
 		WithMetrics(reg, ""),
-		WithBreakerSettings(gobreaker.Settings{
-			ReadyToTrip: func(counts gobreaker.Counts) bool { return counts.ConsecutiveFailures >= 1 },
-			Timeout:     time.Hour, // 保持 open，不回 half-open
-		}),
+		WithBreakerOptions(
+			breaker.WithConsecutiveFailures(1),
+			breaker.WithCooldown(time.Hour),  // 保持 open，不回 half-open
+			breaker.WithForcePass(time.Hour), // open 态探活关到测试窗外
+		),
 	)
 	defer factory.Close()
 

@@ -75,19 +75,19 @@ type GRPCEndpointFactory struct {
 const grpcMetricsKind = "nns-grpc"
 
 // NewGRPCEndpointFactory 根据服务客户端创建 gRPC 端点工厂实例。
-// opts 定制 per-service 熔断参数（WithBreakerSettings）等行为。
+// opts 定制 per-service 熔断参数（WithBreakerOptions）等行为。
 // 注意：gRPC 端点不做换实例重试——streaming/非幂等 RPC 的重试语义
 // 复杂（需 header/ trailers 透传配合），如需重试在业务层按方法粒度实现。
 func NewGRPCEndpointFactory(c *nnsclient.ServiceClient, opts ...EndpointFactoryOption) *GRPCEndpointFactory {
 	cfg := newFactoryConfig(opts)
-	tmpl := newBreakerTemplate(grpcMetricsKind, cfg)
+	tmpl := newBreakerTemplate(cfg)
 	f := &GRPCEndpointFactory{
 		client: c,
 		// #231：池容量/空闲驱逐 TTL 可经 WithPoolMaxSize/WithPoolIdleTTL
 		// 配置；0 值由 newGRPCPool 回退默认（128 / 10m）。
 		pool:          newGRPCPool(cfg.poolMaxSize, cfg.poolIdleTTL),
 		selectorCache: newSelectorCache(c, cfg.selector),
-		breakers:      newBreakerCache(tmpl.settingsFor),
+		breakers:      newBreakerCache(grpcMetricsKind, tmpl),
 		metrics:       tmpl.metrics,
 	}
 
@@ -195,24 +195,24 @@ func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.Dial
 
 		fullMethod := fmt.Sprintf("/%s/%s", req.GrpcServiceName, req.Method)
 
-		result, err := f.breakers.getOrCreate(serviceName).Execute(func() (any, error) {
+		// 熔断样本口径（与 HTTP 工厂一致）：一次调用计一个样本，失败判定
+		// 走 breakerSuccessful（4xx 与调用方错误不计，#123/#124/#140）。
+		invokeErr := f.breakers.getOrCreate(serviceName).DoWithAcceptable(callCtx, func() error {
 			// 解码目标是调用方传入的类型化 Reply 指针（#71/#73）
-			invokeErr := conn.Invoke(callCtx, fullMethod, req.Request, req.Reply)
-			return req.Reply, invokeErr
-		})
+			return conn.Invoke(callCtx, fullMethod, req.Request, req.Reply)
+		}, breakerSuccessful)
 
-		// #97：熔断拒绝必须在 done 回写**之前**拦截——Execute 即刻返回
-		// ErrOpenState/ErrTooManyRequests 时调用从未发出（gobreaker 没有
-		// 执行 fn），把拒绝按 Err 回写到本次 Select 选中的节点，会让 p2c
-		// 在熔断打开期间持续给健康节点记故障 EWMA（makeDone 对非 nil Err
-		// 追加惩罚时长），真实肇事节点反而可能 EWMA 最低，熔断恢复后流量
-		// 分布被反向扭曲。HTTP 路径的 done 在 attemptOnce 内（Execute 包在
-		// 重试循环外），熔断拒绝不会到达 attemptOnce，天然无此问题——此处
-		// 显式跳过回写对齐。
+		// #97：熔断拒绝必须在 done 回写**之前**拦截——Do 即刻返回哨兵
+		// ErrCircuitOpen 时调用从未发出（熔断器没有执行 fn），把拒绝按 Err
+		// 回写到本次 Select 选中的节点，会让 p2c 在熔断打开期间持续给健康
+		// 节点记故障 EWMA（makeDone 对非 nil Err 追加惩罚时长），真实肇事
+		// 节点反而可能 EWMA 最低，熔断恢复后流量分布被反向扭曲。HTTP 路径
+		// 的 done 在 attemptOnce 内（Do 包在重试循环外），熔断拒绝不会到达
+		// attemptOnce，天然无此问题——此处显式跳过回写对齐。
 		//
-		// #58/#133：ErrTooManyRequests 与 ErrOpenState 同属熔断拒绝，映射
+		// #58/#133：open 与 half-open（探测在飞）拒绝同属熔断拒绝，映射
 		// 收敛到 rejectIfCircuitOpen 单源（ErrCircuitOpen + ObserveRejected）。
-		if rejErr := rejectIfCircuitOpen(err, serviceName, grpcMetricsKind, f.metrics); rejErr != nil {
+		if rejErr := rejectIfCircuitOpen(invokeErr, serviceName, grpcMetricsKind, f.metrics); rejErr != nil {
 			return nil, rejErr
 		}
 
@@ -227,13 +227,13 @@ func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.Dial
 		// （breakerSuccessful）与均衡器样本的错误归属保持同一口径。
 		// 节点/网络错误（Internal/Unavailable/DeadlineExceeded 等）原样
 		// 回写，EWMA 惩罚语义不变（#74）。
-		done(ctx, loadbalance.DoneInfo{Err: nodeFaultErr(err)})
+		done(ctx, loadbalance.DoneInfo{Err: nodeFaultErr(invokeErr)})
 
-		if err != nil {
-			return nil, err
+		if invokeErr != nil {
+			return nil, invokeErr
 		}
 
-		return result, nil
+		return req.Reply, nil
 	}, nil
 }
 

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	breaker "github.com/oekit/concurrency/breaker"
 	nnsclient "github.com/oekit/nns/client"
 	"github.com/oekit/nns/metadata"
 	"github.com/oekit/registry"
-	"github.com/sony/gobreaker"
 )
 
 // newFactoryWithServers 构造带自定义服务配置与多个静态实例的 HTTP 工厂。
@@ -68,7 +68,7 @@ func TestHTTPEndpoint_ClientErrorNotTripBreaker(t *testing.T) {
 		t.Fatalf("MakeEndpoint: %v", err)
 	}
 
-	// 超过默认 ReadyToTrip 阈值（连续失败 > 5）的 4xx 调用
+	// 远超缺省 WithConsecutiveFailures(6) 的 4xx 调用
 	for i := 0; i < 10; i++ {
 		if _, err := ep(context.Background(), HTTPRequest{Method: http.MethodGet, Path: "/x"}); err == nil {
 			t.Fatal("expected 400 error from endpoint")
@@ -78,7 +78,7 @@ func TestHTTPEndpoint_ClientErrorNotTripBreaker(t *testing.T) {
 		t.Fatalf("expected exactly 10 hits (no retry on 4xx), got %d", got)
 	}
 	// 熔断器必须仍是 closed
-	if state := factory.breakers.getOrCreate("svc-a").State(); state != gobreaker.StateClosed {
+	if state := factory.breakers.getOrCreate("svc-a").State(); state != breaker.StateClosed {
 		t.Fatalf("expected breaker closed after 10 consecutive 4xx, got %v", state)
 	}
 }
@@ -165,8 +165,9 @@ func TestHTTPEndpoint_RetryExhaustedReturnsLastError(t *testing.T) {
 	}
 }
 
-// TestWithBreakerSettings_CustomReadyToTrip 钉住熔断参数可配置：
-// 定制 ReadyToTrip（单次失败即 trip）+ Timeout 后行为随之变化。
+// TestWithBreakerOptions_CustomTripThreshold 钉住熔断参数可配置：
+// 定制 WithConsecutiveFailures（单次失败即 trip）+ WithCooldown 后行为随之
+// 变化（旧 WithBreakerSettings{ReadyToTrip, Timeout} 的迁移形态）。
 func TestWithBreakerSettings_CustomReadyToTrip(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -182,10 +183,11 @@ func TestWithBreakerSettings_CustomReadyToTrip(t *testing.T) {
 	if err := c.LoadDepService(context.Background(), []string{"svc-a"}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	factory := NewHTTPEndpointFactory(c, WithBreakerSettings(gobreaker.Settings{
-		ReadyToTrip: func(counts gobreaker.Counts) bool { return counts.ConsecutiveFailures >= 1 },
-		Timeout:     50 * time.Millisecond,
-	}))
+	factory := NewHTTPEndpointFactory(c, WithBreakerOptions(
+		breaker.WithConsecutiveFailures(1),
+		breaker.WithCooldown(50*time.Millisecond),
+		breaker.WithForcePass(time.Hour), // open 态探活关到测试窗外
+	))
 	defer factory.Close()
 
 	ep, err := factory.MakeEndpoint("svc-a")
@@ -258,7 +260,7 @@ func TestHTTPEndpoint_DecodeErrorDoesNotTripBreaker(t *testing.T) {
 		t.Fatalf("MakeEndpoint: %v", err)
 	}
 
-	// 远超默认 ReadyToTrip 阈值（连续失败 > 5）的解码失败调用，
+	// 远超缺省 WithConsecutiveFailures(6) 的解码失败调用，
 	// 每次都必须保持解码错误形态（不得被 ErrCircuitOpen 掩盖）
 	for range 10 {
 		var result map[string]any
@@ -268,7 +270,7 @@ func TestHTTPEndpoint_DecodeErrorDoesNotTripBreaker(t *testing.T) {
 			t.Fatalf("decode error must not trip the breaker, got: %v", callErr)
 		}
 	}
-	if state := factory.breakers.getOrCreate("svc-a").State(); state != gobreaker.StateClosed {
+	if state := factory.breakers.getOrCreate("svc-a").State(); state != breaker.StateClosed {
 		t.Fatalf("expected breaker closed after 10 consecutive decode errors, got %v", state)
 	}
 }
@@ -342,7 +344,7 @@ func TestHTTPEndpoint_MarshalErrorDoesNotTripBreaker(t *testing.T) {
 	if got := hits.Load(); got != 0 {
 		t.Fatalf("marshal failure never reaches the backend, got %d hits", got)
 	}
-	if state := factory.breakers.getOrCreate("svc-a").State(); state != gobreaker.StateClosed {
+	if state := factory.breakers.getOrCreate("svc-a").State(); state != breaker.StateClosed {
 		t.Fatalf("expected breaker closed after 10 consecutive marshal errors, got %v", state)
 	}
 }
@@ -460,7 +462,7 @@ func TestHTTPEndpoint_RedirectDoesNotTripBreaker(t *testing.T) {
 		}
 	}
 
-	if state := factory.breakers.getOrCreate("svc-a").State(); state != gobreaker.StateClosed {
+	if state := factory.breakers.getOrCreate("svc-a").State(); state != breaker.StateClosed {
 		t.Fatalf("breaker state = %v, want closed (3xx must not count as breaker failure)", state)
 	}
 

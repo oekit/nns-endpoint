@@ -74,7 +74,7 @@ func TestHTTPEndpoint_CircuitBreakerIsolatedPerService(t *testing.T) {
 		nnsclient.WithStaticInstances("svc-b", []registry.Instance{{IP: goodHost, Port: goodPort}}),
 	)
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	epA, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -110,7 +110,7 @@ func TestResetSelector_AppliesToExistingEndpoints(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{}`))
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -188,7 +188,7 @@ func TestGRPCEndpoint_CircuitBreakerOpenMapsToErrCircuitOpen(t *testing.T) {
 		nnsclient.WithStaticInstances("svc-a", []registry.Instance{{IP: "10.7.0.1", Port: 1}}),
 	)
 	factory := NewGRPCEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a", dialOpts...)
 	if err != nil {

@@ -178,7 +178,7 @@ func TestHTTPEndpointFactory_RoundRobinPersistsAcrossEndpoints(t *testing.T) {
 func TestGRPCEndpointFactory_BalancerCached(t *testing.T) {
 	c := newTestServiceClient(t)
 	factory := NewGRPCEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	b1, _ := factory.selectorCache.getOrCreate(context.Background(), "svc-a")
 	b2, _ := factory.selectorCache.getOrCreate(context.Background(), "svc-a")
@@ -227,7 +227,7 @@ func TestSelectorCache_TransientConfigFailureNotCached(t *testing.T) {
 	store := &flakyConfigStore{failFirst: 1, content: `{"lb":"p2c"}`}
 	c := nnsclient.New(nnsclient.WithConfigStore(store))
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	// 第一次：配置中心瞬时抖动 → 显式报错（不再静默降级默认值）
 	if _, err := factory.selectorCache.getOrCreate(context.Background(), "svc-a"); err == nil {
@@ -263,7 +263,7 @@ func TestSelectorCache_UnknownLbStableFallback(t *testing.T) {
 	store := &flakyConfigStore{content: `{"lb":"no-such-strategy"}`}
 	c := nnsclient.New(nnsclient.WithConfigStore(store))
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	sel, err := factory.selectorCache.getOrCreate(context.Background(), "svc-a")
 	if err != nil {
@@ -294,7 +294,7 @@ func TestSelectorCache_UnknownLbStableFallback(t *testing.T) {
 func TestSelectorCache_NoConfigStoreFallbackDefaults(t *testing.T) {
 	c := nnsclient.New() // 非 mock、无任何 provider：降级态
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	sel, err := factory.selectorCache.getOrCreate(context.Background(), "svc-a")
 	if err != nil {
@@ -383,7 +383,7 @@ func TestSelectorCache_ResetRejectsStaleWrite(t *testing.T) {
 	}
 	c := nnsclient.New(nnsclient.WithConfigStore(store))
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 	cache := factory.selectorCache
 
 	staleCh := make(chan loadbalance.Selector, 1)
@@ -448,7 +448,7 @@ func TestSelectorCache_ResetDoesNotJoinStaleFlight(t *testing.T) {
 	}
 	c := nnsclient.New(nnsclient.WithConfigStore(store))
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 	cache := factory.selectorCache
 
 	staleErr := make(chan error, 1)
@@ -514,7 +514,7 @@ func TestSelectorCache_ConcurrentFirstBuildSingleflight(t *testing.T) {
 	store := &blockingConfigStore{content: `{"lb":"p2c"}`, release: make(chan struct{})}
 	c := nnsclient.New(nnsclient.WithConfigStore(store))
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	sels := make([]loadbalance.Selector, n)
 	start := make(chan struct{})

@@ -22,7 +22,7 @@ func TestGRPCPool_Close_TerminalGate(t *testing.T) {
 	}
 	_ = conn.Close()
 
-	pool.Close()
+	pool.Close(context.Background())
 
 	if _, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds()); !errors.Is(err, ErrPoolClosed) {
 		t.Fatalf("#148 回归：Close 后 Get = %v, want ErrPoolClosed（终态闸未生效）", err)
@@ -32,7 +32,7 @@ func TestGRPCPool_Close_TerminalGate(t *testing.T) {
 	}
 
 	// 幂等：重复 Close 安全（终态已登记，不 panic）
-	pool.Close()
+	pool.Close(context.Background())
 }
 
 // TestGRPCPool_Close_NoConnRevival_LeakRegression 是 #148 的泄漏回归测试：
@@ -45,7 +45,7 @@ func TestGRPCPool_Close_NoConnRevival_LeakRegression(t *testing.T) {
 	if _, err := pool.Acquire(context.Background(), "127.0.0.1:0", withTestInsecureCreds()); err != nil {
 		t.Fatalf("Acquire before close: %v", err)
 	}
-	pool.Close()
+	pool.Close(context.Background())
 
 	for i := 0; i < 50; i++ {
 		if _, err := pool.Acquire(context.Background(), "127.0.0.1:0", withTestInsecureCreds()); !errors.Is(err, ErrPoolClosed) {
@@ -80,7 +80,7 @@ func TestGRPCPool_ConcurrentCloseAndGet(t *testing.T) {
 			_ = conn.Close()
 		}
 	}()
-	pool.Close()
+	pool.Close(context.Background())
 	<-done
 
 	if _, err := pool.Acquire(context.Background(), "127.0.0.1:0", withTestInsecureCreds()); !errors.Is(err, ErrPoolClosed) {
@@ -101,7 +101,7 @@ func TestGRPCEndpointFactoryClose_EndpointShortCircuits(t *testing.T) {
 		t.Fatalf("MakeEndpoint: %v", err)
 	}
 
-	factory.Close()
+	factory.Close(context.Background())
 
 	// 闭包首段即短路：请求参数尚未校验就返回终态错误
 	_, err = ep(context.Background(), GRPCRequest{})
@@ -113,7 +113,7 @@ func TestGRPCEndpointFactoryClose_EndpointShortCircuits(t *testing.T) {
 	}
 
 	// 重复 Close 幂等，端点仍短路
-	factory.Close()
+	factory.Close(context.Background())
 	if _, err := ep(context.Background(), GRPCRequest{}); !errors.Is(err, ErrFactoryClosed) {
 		t.Fatalf("endpoint after repeated Close = %v, want ErrFactoryClosed", err)
 	}

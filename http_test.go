@@ -75,7 +75,7 @@ func TestHTTPEndpoint_DoRequest_HappyPath(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, `{"name":"alice","age":30}`)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -103,7 +103,7 @@ func TestHTTPEndpoint_DoRequest_RawBytes(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "raw body")
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -129,7 +129,7 @@ func TestHTTPEndpoint_DoRequest_NonSuccess(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, "boom")
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -156,7 +156,7 @@ func TestHTTPEndpoint_DoRequest_TruncatesLargeBody(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write(big)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -186,7 +186,7 @@ func TestHTTPEndpoint_DoRequest_Body(t *testing.T) {
 		got <- body
 		w.WriteHeader(http.StatusOK)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -228,7 +228,7 @@ func TestHTTPEndpoint_DoRequest_HeaderAndQuery(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "{}")
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -266,7 +266,7 @@ func TestHTTPEndpoint_MakeEndpoint_InvalidRequestType(t *testing.T) {
 	factory := newHTTPFactoryWithTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -293,7 +293,7 @@ func TestHTTPEndpoint_MakeEndpoint_NoInstances(t *testing.T) { // Build a factor
 		nnsclient.WithStaticInstances("svc-empty", nil),
 	)
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-empty")
 	if err != nil {
@@ -320,7 +320,7 @@ func TestHTTPEndpoint_MakeEndpoint_UnknownService(t *testing.T) {
 		nnsclient.WithStaticInstances("svc-a", []registry.Instance{{IP: host, Port: port}}),
 	)
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-unknown")
 	if err != nil {
@@ -356,7 +356,7 @@ func TestHTTPEndpoint_NoInstancesDoesNotTripBreaker(t *testing.T) {
 		nnsclient.WithStaticInstances("svc-a", []registry.Instance{{IP: host, Port: port}}),
 	)
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -404,7 +404,7 @@ func TestHTTPEndpoint_MakeEndpoint_RequestTimeout(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 	defer close(released)
 
 	ep, err := factory.MakeEndpoint("svc-a")
@@ -442,7 +442,7 @@ func TestHTTPEndpoint_DoRequest_StripTrailingSlash(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "{}")
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -469,7 +469,7 @@ func TestHTTPEndpoint_Close(t *testing.T) {
 		nnsclient.WithMockMode(true),
 	)
 	factory := NewHTTPEndpointFactory(c)
-	factory.Close() // should not panic
+	factory.Close(context.Background()) // should not panic
 }
 
 // TestHTTPFactory_ReadTimeoutFollowsRequest 是 #231 的回归：内层 HTTP 客户端
@@ -480,7 +480,7 @@ func TestHTTPFactory_ReadTimeoutFollowsRequest(t *testing.T) {
 	factory := newHTTPFactoryWithTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	if got := factory.http.Hertz().GetOptions().ReadTimeout; got != 0 {
 		t.Fatalf("inner client read timeout = %v, want 0 (per-request #231)", got)
@@ -518,7 +518,7 @@ func TestHTTPEndpoint_TimeoutFallbackWhenUnset(t *testing.T) {
 		}),
 	)
 	factory := NewHTTPEndpointFactory(c)
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {
@@ -599,7 +599,7 @@ func TestHTTPEndpoint_DoRequest_URLJoin(t *testing.T) {
 				nnsclient.WithStaticInstances("svc-a", []registry.Instance{{IP: host, Port: port}}),
 			)
 			factory := NewHTTPEndpointFactory(c)
-			defer factory.Close()
+			defer factory.Close(context.Background())
 
 			_, err := factory.doRequest(context.Background(), tc.addr(srv.URL),
 				HTTPRequest{Method: http.MethodGet, Path: tc.path}, 5*time.Second)
@@ -624,7 +624,7 @@ func TestHTTPEndpoint_ErrorBodyUTF8Safe(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, body)
 	})
-	defer factory.Close()
+	defer factory.Close(context.Background())
 
 	ep, err := factory.MakeEndpoint("svc-a")
 	if err != nil {

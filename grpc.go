@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -68,7 +69,8 @@ type GRPCEndpointFactory struct {
 	// 短路返回 ErrFactoryClosed——优雅停机窗口的在途端点调用拿到明确
 	// 错误，而不是触达已终结的连接池（或静默复活连接）。atomic：端点
 	// 闭包读不持工厂锁，与 Close 无同一把锁的 happens-before。
-	closed atomic.Bool
+	closed    atomic.Bool
+	closeOnce sync.Once // Close 防重入（仓规「Close + sync.Once」守卫落在组件自身方法体）
 }
 
 // grpcMetricsKind 是本工厂在弹性指标里的 kind 标签值。
@@ -242,9 +244,17 @@ func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.Dial
 // 配置变更回调（#135，不注销则 client 经回调闭包长持已废弃工厂、配置
 // 事件继续打在死工厂上），最后关闭连接池。OffConfigChange 与 pool.Close
 // 均幂等，Close 可安全重复调用。
-func (f *GRPCEndpointFactory) Close() {
-	f.closed.Store(true)
-	f.client.OffConfigChange(f.configChangeHandle)
-	f.configChangeHandle = nil
-	f.pool.Close()
+//
+// 签名即仓规「Close(ctx) error」单入口（2026-11-28 治理波 B1 契约燃尽）：
+// 重复调用收编进组件自身 sync.Once（首次之外立即返回，各子步本就幂等，
+// 行为等价）；ctx 透传连接池 Close（其当前口径不参与有界化：终态置位 +
+// 同步关连接，无排空等待窗口），错误恒 nil。
+func (f *GRPCEndpointFactory) Close(ctx context.Context) error {
+	f.closeOnce.Do(func() {
+		f.closed.Store(true)
+		f.client.OffConfigChange(f.configChangeHandle)
+		f.configChangeHandle = nil
+		f.pool.Close(ctx)
+	})
+	return nil
 }

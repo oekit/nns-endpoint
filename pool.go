@@ -69,7 +69,8 @@ type GRPCPool struct {
 	idleTTL time.Duration
 	// closed 是池的终态登记（#148）：Close 置位后 Get/Acquire 拒绝新建。
 	// atomic——Get 的快速路径不持写锁，与 Close 无同一把锁的 happens-before。
-	closed atomic.Bool
+	closed    atomic.Bool
+	closeOnce sync.Once // Close 防重入（仓规「Close + sync.Once」守卫落在组件自身方法体）
 }
 
 // NewGRPCPool 创建一个新的 gRPC 连接池实例。
@@ -330,18 +331,21 @@ func (p *GRPCPool) evictLRULocked() bool {
 // Close 是终结操作：有在途引用的连接同样关闭（其上活跃 RPC 会终止），
 // 与「显式关停」语义一致。Close 后 Get/Acquire 一律返回 ErrPoolClosed
 // （#148）——不静默重建连接，存量端点在工厂 Close 后的调用同样被闸拒绝。
-func (p *GRPCPool) Close() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (p *GRPCPool) Close(_ context.Context) error {
+	p.closeOnce.Do(func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
 
-	// #148：先登记终态再关连接——检查与关闭在同一临界区内完成，此后
-	// Get/Acquire 走终态闸返回 ErrPoolClosed，不再静默新建。
-	p.closed.Store(true)
+		// #148：先登记终态再关连接——检查与关闭在同一临界区内完成，此后
+		// Get/Acquire 走终态闸返回 ErrPoolClosed，不再静默新建。
+		p.closed.Store(true)
 
-	for addr, entry := range p.conns {
-		if err := entry.conn.Close(); err != nil {
-			epLog.Warn("grpc conn close failed on pool close", "addr", addr, logx.ErrKey, err)
+		for addr, entry := range p.conns {
+			if err := entry.conn.Close(); err != nil {
+				epLog.Warn("grpc conn close failed on pool close", "addr", addr, logx.ErrKey, err)
+			}
 		}
-	}
-	p.conns = make(map[string]*connEntry)
+		p.conns = make(map[string]*connEntry)
+	})
+	return nil
 }

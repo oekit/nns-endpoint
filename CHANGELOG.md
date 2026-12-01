@@ -2,6 +2,9 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.5.5] — 2026-12-01
+
+- refactor: methodIdempotent 薄委托 retry.IdempotentMethod 单源（弹性族审计条目 4）；等待原语/权重归一（#276）同版携带；concurrency/registry 地板随 align 追平
 ## [v0.5.4] — 2026-11-30
 
 - **BREAKING**（refactor）：三处 Close 对齐「Close(ctx) error + sync.Once」仓规（matrix-tools code_pattern_gate B1，oekit#262 台账项，2026-11-28 治理波存量燃尽）——`GRPCEndpointFactory.Close` / `HTTPEndpointFactory.Close` / `GRPCPool.Close` 从 `Close()` 改为 `Close(ctx context.Context) error`，组件方法体收编 sync.Once（重复调用首次之外立即返回；OffConfigChange/终态置位/关连接各子步本就幂等，行为等价），错误恒 nil。终态闸语义不变（closed 置位后存量端点闭包 / Get/Acquire 短路 ErrFactoryClosed / ErrPoolClosed）。迁移：调用点 `x.Close()` → `x.Close(ctx)`（无业务 ctx 用 context.Background()）。仓内调用点已同步（含测试）。注：工厂内部 `f.http.Close()`（httpx.Client）仍为现行签名，httpx 契约燃尽合并后随发版波切 `f.http.Close(ctx)`。

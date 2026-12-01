@@ -19,6 +19,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/cloudwego/hertz/pkg/protocol"
+	"github.com/oekit/concurrency/retry"
 	retryhttpx "github.com/oekit/concurrency/retry/httpx"
 	"github.com/oekit/httpx"
 	"github.com/oekit/httpx/loadbalance"
@@ -112,15 +113,12 @@ func attemptBackoffFor(err error) time.Duration {
 
 // waitAttemptBackoff 可中断地等待 attempt 间退避：完整等待返回 true；
 // ctx 取消/超时中断等待返回 false，调用方应停止重试并返回既有错误。
+//
+// 等待原语单源委托 retry.Wait（#362 导出后 loop/async 等处的同款手写
+// NewTimer+select 已收编——本函数是其漏网）：bool 返回是
+// `retry.Wait(ctx, d) == nil` 的包装差异，语义逐字一致。
 func waitAttemptBackoff(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-ctx.Done():
-		return false
-	}
+	return retry.Wait(ctx, d) == nil
 }
 
 // methodIdempotent 判定 HTTP 方法是否幂等（可安全换实例重放）：与

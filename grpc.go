@@ -15,6 +15,7 @@ import (
 
 	"github.com/oekit/httpx/loadbalance"
 	"github.com/oekit/registry"
+	"github.com/oekit/registry/sdbridge"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
@@ -153,9 +154,18 @@ func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.Dial
 		if err != nil {
 			return nil, err
 		}
+		// 权重经 sdbridge.WeightOrDefault 归一（#266 单源，与 httpx.SelectorNodes
+		// 同款）：此前 raw Weight 直传——正确性建立在 nns/client 发布点
+		// updateCache 的 normalizeInstanceWeights 不变量上，任何 provider
+		// 绕过该归一直接注入实例（如直连 Subscriber）时，weightedSelector
+		// 会把 <=0 视为 1、流量分布先漂。本地归一后不再依赖上游不变量。
+		// 地址保持裸 Addr()（gRPC target，不加 scheme——与 HTTP 路径的
+		// instanceScheme 前缀不同）。
 		nodes := loadbalance.NodesFrom(instances,
 			func(i registry.Instance) string { return i.Addr() },
-			func(i registry.Instance) float64 { return i.Weight },
+			func(i registry.Instance) float64 {
+				return sdbridge.WeightOrDefault(i.Weight, registry.DefaultInstanceWeight)
+			},
 			func(i registry.Instance) map[string]string { return i.Metadata },
 			func(i registry.Instance) string { return i.Service },
 		)

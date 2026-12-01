@@ -177,10 +177,10 @@ github.com/oekit/nns/nacos v0.1.0 h1:jb+bR6lJkGo6aCM6bgF4inAwtiO5iOQsTRLw23cLaN0
 github.com/oekit/nns/nacos v0.1.0/go.mod h1:PmJ+HSICQ+FKz5APIov831Ghq8+HEIo+4aqpPB5C3lA=
 github.com/oekit/pkg v0.67.0 h1:Cn3r8rPhIeysVFAsWSJdnSTHGl8dSy4gW+CxAPDkPk4=
 github.com/oekit/pkg v0.67.0/go.mod h1:Cr6sJpBX2a0gAIgLa32+NY69h/UZtuN6L1ZdXtP9upo=
-github.com/oekit/registry v0.11.1 h1:bEc86woxvBmWNZy8OnwLmQoBd3UHxg1B9RT4xQKrEzQ=
-github.com/oekit/registry v0.11.1/go.mod h1:ZWrXVEYyauKQZV81Ei88qZ2uwkH2niwSc9JrS1Td93c=
-github.com/oekit/registry/nacos v0.3.0 h1:ERZ+fXStNfTwlCsew0QPJl9lJDUhtu2ny2btcFs3zJc=
-github.com/oekit/registry/nacos v0.3.0/go.mod h1:A4a8hsEmgLRaDbnyNP+51ps4BivwBV6Xj6GGtyQ5Zko=
+github.com/oekit/registry v0.10.0 h1:RCgePZXQUkkPicuZOUFYU9OAyRV93jh9EGP12oc0qlI=
+github.com/oekit/registry v0.10.0/go.mod h1:j8rSKVw24PqX/K2Yu5I87VwuQobIrjKFYy4zG4oGHkU=
+github.com/oekit/registry/nacos v0.2.0 h1:4FD78/FRU++fURBrJow3KG2vWinKfCidyTIAbE+RN00=
+github.com/oekit/registry/nacos v0.2.0/go.mod h1:sFjI+MaObocJcU8+wfq3NgcRxxpKQzrrzLiMNDMtcJk=
 github.com/oekit/registry/nacosimpl v0.3.0 h1:ZWtCMGCoWySN2iyzmNJYrdhB2805EPaDeMzp7A+Ot0s=
 github.com/oekit/registry/nacosimpl v0.3.0/go.mod h1:RsWfSTNRmLEjIq5sswhJSq6NgtQQ5/29/E1KnZiXm24=
 github.com/oekit/tracing v0.5.0 h1:+c6b6szVyO/gd1e5BGaYSitzx9TZCXfEXNlsAnHlRGE=

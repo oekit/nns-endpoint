@@ -21,6 +21,7 @@ gRPC 连接池」封装成一个可调用的 `Endpoint` 函数。
 - 熔断按服务分片，**4xx 不计熔断失败**（调用方参数错误与对端健康无关）
 - 5xx / 网络错误计失败；open 状态错误用 `errors.Is(err, endpoint.ErrCircuitOpen)` 判定
 - HTTP 端点失败自动**换实例重试**；gRPC 端点不做重试（streaming/非幂等语义复杂）
+- **HTTP 重试钳制契约（#307）**：`ServiceBasic.Retry` 钳制在 `[0, 10]`（负值钳 0，超限记 Warn 并钳制到 10，防止配置误写放大故障流量）；服务端返回的 `Retry-After` 建议退避截断上界为 `30s`（超限记 Warn 并截断，等待仍可被父 `ctx` 取消中断）
 
 ## 快速使用
 
@@ -64,6 +65,14 @@ _, err := ep(ctx, endpoint.GRPCRequest{
   解码，响应解码目标是调用方传入的类型化指针（#71/#73）。
 - 单次调用超时：`GRPCRequest.Timeout` > 服务治理 `readTimeout`（毫秒）>
   兜底 30s——两级均缺配不再立即 `DeadlineExceeded`（#75）。
+- **`GRPCPool` 满池 LRU 1s 最小年龄保护窗（#308）**：连接池满时先驱逐超过
+  `idleTTL` 的空闲连接，仍满则按 LRU 淘汰无在途引用且距上次使用已超过 **1s
+  最小年龄保护窗**的条目——保护满池压力下刚经 `Get` 借出、一元 RPC 仍在飞的
+  连接不被立即淘汰（全部连接均在用或处于保护窗内时拒绝新建，不杀在途连接）。
+- **连接池借还边界（`Get` vs `Acquire`/`Release`）**：`Get` 为无引用借出，
+  仅适合**短平快一元调用**（耗时远小于 1s 保护窗与 `idleTTL`）；**慢调用与
+  流式 RPC 一律使用 `Acquire`/`Release` 配对**，在途引用计数期间连接不会被
+  任何驱逐路径关闭。
 
 ## 边界
 

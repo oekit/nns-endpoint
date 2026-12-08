@@ -2,6 +2,10 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.5.7] — 2026-12-08
+
+- fix(http): 换实例重试次数钳制上界 10、Retry-After 建议退避截断上界 30s 并记 Warn（#307）; fix(pool): GRPCPool LRU 淘汰新增 1s 最小年龄门槛保护刚经 Get 借出的在途连接（#308）
+
 ## [v0.5.6] — 2026-12-08
 
 - 依赖地板追平：github.com/oekit/nns v0.14.1 + github.com/oekit/nns/nacos v0.2.0 + github.com/oekit/pkg v0.73.0——修掉已发布产物地板过旧、与 nns v0.14.x 组合编译失败（nns v0.14.0 起 ProviderFunc 的 sdkClosers 升格 []func() error，nns/nacos v0.1.0 仍是旧签名 ⇒ 下游 go get 直接编译不过）（matrix-tools#406）

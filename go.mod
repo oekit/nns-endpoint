@@ -4,14 +4,14 @@ go 1.26.0
 
 require (
 	github.com/cloudwego/hertz v0.10.6
-	github.com/oekit/concurrency v0.44.0
-	github.com/oekit/httpx v0.16.1
+	github.com/oekit/concurrency v0.44.1
+	github.com/oekit/httpx v0.16.2
 	github.com/oekit/logx v0.15.0
 	github.com/oekit/metrics v0.4.3
 	github.com/oekit/nns v0.14.1
-	github.com/oekit/pkg v0.74.0
-	github.com/oekit/registry v0.11.3
-	github.com/oekit/registry/nacos v0.4.0
+	github.com/oekit/pkg v0.74.1
+	github.com/oekit/registry v0.11.4
+	github.com/oekit/registry/nacos v0.4.1
 	github.com/prometheus/client_golang v1.25.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
@@ -64,7 +64,7 @@ require (
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
 	github.com/oekit/core v0.23.0 // indirect
 	github.com/oekit/nns/nacos v0.2.0
-	github.com/oekit/registry/nacosimpl v0.3.2 // indirect
+	github.com/oekit/registry/nacosimpl v0.3.3 // indirect
 	github.com/orcaman/concurrent-map v0.0.0-20210501183033-44dafcb38ecc // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect

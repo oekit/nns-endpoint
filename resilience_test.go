@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	breaker "github.com/oekit/concurrency/breaker"
+	"github.com/oekit/logx"
 	nnsclient "github.com/oekit/nns/client"
 	"github.com/oekit/nns/metadata"
 	"github.com/oekit/registry"
@@ -778,4 +781,210 @@ func TestHTTPEndpoint_BackoffBetweenAttempts(t *testing.T) {
 	if elapsed < attemptBackoff {
 		t.Fatalf("elapsed %v < attemptBackoff %v: retry backoff missing", elapsed, attemptBackoff)
 	}
+}
+
+// capturedLogRecord 保存测试捕获的一条结构化日志记录。
+type capturedLogRecord struct {
+	level slog.Level
+	msg   string
+	attrs map[string]any
+}
+
+// logCaptureHandler 收集测试期间经 logx 输出的结构化日志（并发安全）。
+type logCaptureHandler struct {
+	mu      sync.Mutex
+	records []capturedLogRecord
+}
+
+func (h *logCaptureHandler) Enabled(_ context.Context, _ slog.Level) bool { return true }
+
+func (h *logCaptureHandler) Handle(_ context.Context, r slog.Record) error {
+	rec := capturedLogRecord{
+		level: r.Level,
+		msg:   r.Message,
+		attrs: make(map[string]any),
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		rec.attrs[a.Key] = a.Value.Any()
+		return true
+	})
+	h.mu.Lock()
+	h.records = append(h.records, rec)
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *logCaptureHandler) WithAttrs(_ []slog.Attr) slog.Handler { return h }
+func (h *logCaptureHandler) WithGroup(_ string) slog.Handler      { return h }
+
+func (h *logCaptureHandler) hasWarn(msgSubstr string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.records {
+		if r.level == slog.LevelWarn && strings.Contains(r.msg, msgSubstr) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *logCaptureHandler) reset() {
+	h.mu.Lock()
+	h.records = nil
+	h.mu.Unlock()
+}
+
+// installLogCapture 临时替换 logx 默认 logger 捕获结构化日志，测试结束还原。
+func installLogCapture(t *testing.T) *logCaptureHandler {
+	t.Helper()
+	h := &logCaptureHandler{}
+	prev := logx.Default()
+	logx.SetDefault(logx.NewSlogLogger("nns-endpoint-test", logx.WithHandler(h)))
+	t.Cleanup(func() {
+		logx.SetDefault(prev)
+	})
+	return h
+}
+
+// TestResolveHTTPRetry_Bounds 覆盖 #307 的重试次数钳制边界：
+//   - 负值钳 0（不打 Warn）；
+//   - [0, maxHTTPRetry] 原样保留（不打 Warn）；
+//   - > maxHTTPRetry 钳到 maxHTTPRetry 并记 Warn。
+func TestResolveHTTPRetry_Bounds(t *testing.T) {
+	logs := installLogCapture(t)
+
+	for _, tc := range []struct {
+		name       string
+		configured int
+		want       int
+		wantWarn   bool
+	}{
+		{"negative clamped to zero", -5, 0, false},
+		{"zero unchanged", 0, 0, false},
+		{"within bound unchanged", 3, 3, false},
+		{"exact upper bound unchanged", maxHTTPRetry, maxHTTPRetry, false},
+		{"above upper bound clamped", maxHTTPRetry + 1, maxHTTPRetry, true},
+		{"misconfigured huge value clamped", 200, maxHTTPRetry, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.reset()
+			got := resolveHTTPRetry("svc-a", tc.configured)
+			if got != tc.want {
+				t.Fatalf("resolveHTTPRetry(%d) = %d, want %d", tc.configured, got, tc.want)
+			}
+			gotWarn := logs.hasWarn("http endpoint retry exceeds upper bound")
+			if gotWarn != tc.wantWarn {
+				t.Fatalf("warn logged = %v, want %v", gotWarn, tc.wantWarn)
+			}
+		})
+	}
+}
+
+// TestHTTPEndpoint_RetryClampedAtUpperBound 是 #307 的端到端钉子测试：
+// Nacos 配置误写 Retry=200 时，实际外呼次数必须被钳制到 maxHTTPRetry+1
+// （11 次），且日志记 Warn——修复前会真实发出 201 次外呼放大后端压力。
+func TestHTTPEndpoint_RetryClampedAtUpperBound(t *testing.T) {
+	logs := installLogCapture(t)
+
+	var hits atomic.Int64
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer bad.Close()
+	host, port := parseHostPort(bad.URL)
+
+	factory := newFactoryWithServers(t, localServiceConfig(200), map[string][]func() (string, int){
+		"svc-a": {func() (string, int) { return host, port }},
+	})
+	defer factory.Close(context.Background())
+
+	ep, err := factory.MakeEndpoint("svc-a")
+	if err != nil {
+		t.Fatalf("MakeEndpoint: %v", err)
+	}
+
+	_, err = ep(context.Background(), HTTPRequest{Method: http.MethodGet, Path: "/x"})
+	if err == nil {
+		t.Fatal("expected error after retry exhausted")
+	}
+	wantAttempts := int64(maxHTTPRetry + 1)
+	if got := hits.Load(); got != wantAttempts {
+		t.Fatalf("retry=200 attempts = %d, want %d (clamped to maxHTTPRetry=%d + 1, #307)",
+			got, wantAttempts, maxHTTPRetry)
+	}
+	if !logs.hasWarn("http endpoint retry exceeds upper bound") {
+		t.Fatal("expected Warn log when basic.Retry exceeds maxHTTPRetry (#307)")
+	}
+}
+
+// TestAttemptBackoffFor_RetryAfterClampedAtUpperBound 是 #307 的 Retry-After
+// 上界钉子测试：服务端返回 Retry-After: 3600 时，建议等待必须截断到
+// maxRetryAfterBackoff（30s）且日志记 Warn；测试不真实等待 30s。
+func TestAttemptBackoffFor_RetryAfterClampedAtUpperBound(t *testing.T) {
+	logs := installLogCapture(t)
+
+	t.Run("direct attemptBackoffFor clamps huge hint", func(t *testing.T) {
+		logs.reset()
+		got := attemptBackoffFor(&statusError{
+			code:          http.StatusTooManyRequests,
+			err:           errors.New("rate limited"),
+			retryAfter:    3600 * time.Second,
+			hasRetryAfter: true,
+		})
+		if got != maxRetryAfterBackoff {
+			t.Fatalf("attemptBackoffFor(3600s) = %v, want %v (#307)", got, maxRetryAfterBackoff)
+		}
+		if !logs.hasWarn("http endpoint Retry-After exceeds upper bound") {
+			t.Fatal("expected Warn log when Retry-After exceeds maxRetryAfterBackoff (#307)")
+		}
+	})
+
+	t.Run("HTTP 429 Retry-After 3600 header parsed and clamped", func(t *testing.T) {
+		logs.reset()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "3600")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer srv.Close()
+
+		factory := newFactoryWithServers(t, localServiceConfig(1), map[string][]func() (string, int){
+			"svc-a": {func() (string, int) { return parseHostPort(srv.URL) }},
+		})
+		defer factory.Close(context.Background())
+
+		// 通过 doRequest 走真实 HTTP 头解析链路，再喂给 attemptBackoffFor，不真睡 30s
+		_, reqErr := factory.doRequest(context.Background(), srv.URL,
+			HTTPRequest{Method: http.MethodGet, Path: "/limited"}, 3*time.Second)
+		if reqErr == nil {
+			t.Fatal("expected 429 statusError")
+		}
+		got := attemptBackoffFor(reqErr)
+		if got != maxRetryAfterBackoff {
+			t.Fatalf("attemptBackoffFor(HTTP Retry-After: 3600) = %v, want %v (#307)", got, maxRetryAfterBackoff)
+		}
+		if !logs.hasWarn("http endpoint Retry-After exceeds upper bound") {
+			t.Fatal("expected Warn log for HTTP Retry-After: 3600 (#307)")
+		}
+
+		// 端到端 MakeEndpoint：带短 deadline ctx 中断等待，验证完整路径触发 Warn 且快速退出
+		logs.reset()
+		ep, err := factory.MakeEndpoint("svc-a")
+		if err != nil {
+			t.Fatalf("MakeEndpoint: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err = ep(ctx, HTTPRequest{Method: http.MethodGet, Path: "/limited"})
+		if err == nil {
+			t.Fatal("expected error from 429 endpoint")
+		}
+		if elapsed := time.Since(start); elapsed >= 2*time.Second {
+			t.Fatalf("endpoint backoff did not honor ctx cancel, elapsed=%v", elapsed)
+		}
+		if !logs.hasWarn("http endpoint Retry-After exceeds upper bound") {
+			t.Fatal("expected Warn log in MakeEndpoint retry loop for Retry-After: 3600 (#307)")
+		}
+	})
 }

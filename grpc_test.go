@@ -3,8 +3,10 @@ package endpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -772,11 +774,14 @@ func TestGRPCPool_Release_IdentityCheck(t *testing.T) {
 	}
 }
 
-// TestGRPCPool_Create_FullPoolEvictsFreshFree 钉住 #231 的 LRU 语义：
-// 池满且唯一旧条目未超龄但已无在途引用时，不再直接 max size reached，
-// 而是按 LRU 淘汰最旧空闲条目、创建新连接（滚动发布地址快速轮换的场景）。
+// TestGRPCPool_Create_FullPoolEvictsFreshFree 钉住 #231/#308 的 LRU 语义：
+// 池满且唯一旧条目未超 idleTTL（10m）、已无在途引用且已过最小年龄保护窗
+// （defaultMinLRUEvictAge=1s）时，不再直接 max size reached，而是按 LRU
+// 淘汰最旧空闲条目、创建新连接（滚动发布地址轮换的场景）。
 func TestGRPCPool_Create_FullPoolEvictsFreshFree(t *testing.T) {
+	now := time.Now()
 	pool := NewGRPCPool(1)
+	pool.now = func() time.Time { return now }
 	defer pool.Close(context.Background())
 
 	const (
@@ -790,9 +795,12 @@ func TestGRPCPool_Create_FullPoolEvictsFreshFree(t *testing.T) {
 	// 归还借出引用（#99）：让驱逐判据只看 inFlight==0 + lastUsed
 	pool.Release(addrA, connA)
 
+	// 推进假时钟越过 1s 保护窗（#308），仍远小于 idleTTL（10m）
+	now = now.Add(defaultMinLRUEvictAge + time.Millisecond)
+
 	connB, err := pool.Get(context.Background(), addrB, withTestInsecureCreds())
 	if err != nil {
-		t.Fatalf("full pool with a free fresh entry must LRU-evict, got: %v", err)
+		t.Fatalf("full pool with a free entry past minLRUEvictAge must LRU-evict, got: %v", err)
 	}
 	if connB == nil {
 		t.Fatal("Get new addr returned nil conn")
@@ -806,6 +814,164 @@ func TestGRPCPool_Create_FullPoolEvictsFreshFree(t *testing.T) {
 	pool.mu.RUnlock()
 	if hasA || !hasB {
 		t.Fatalf("pool entries after LRU eviction: A=%v B=%v, want false/true", hasA, hasB)
+	}
+}
+
+// TestGRPCPool_LRU_ProtectsRecentlyBorrowedGetConn 是 #308 的钉子测试：
+// 满池 + 一条 10ms 前刚经 Get（无引用借出，inFlight==0）借出、一元 RPC 正在
+// 飞的连接 + 并发创建其他地址 → 刚借出的连接在最小年龄保护窗（1s）内不得被
+// LRU 关闭，在途 RPC 必须正常完成；推进时间超过 minAge 后该连接可被正常 LRU
+// 淘汰（滚动发布让位语义回归不变）。
+func TestGRPCPool_LRU_ProtectsRecentlyBorrowedGetConn(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	dialOpts := newBufconnGRPCServer(t, "nns.test.EchoService", map[string]func(ctx context.Context, req *wrapperspb.StringValue) (*wrapperspb.StringValue, error){
+		"Slow": func(_ context.Context, req *wrapperspb.StringValue) (*wrapperspb.StringValue, error) {
+			close(entered)
+			<-release
+			return wrapperspb.String("done:" + req.GetValue()), nil
+		},
+	})
+
+	var clockNano atomic.Int64
+	clockNano.Store(time.Now().UnixNano())
+
+	pool := NewGRPCPool(1)
+	if pool.minLRUEvictAge != defaultMinLRUEvictAge {
+		t.Fatalf("default minLRUEvictAge = %v, want %v (#308)", pool.minLRUEvictAge, defaultMinLRUEvictAge)
+	}
+	pool.now = func() time.Time { return time.Unix(0, clockNano.Load()) }
+	defer pool.Close(context.Background())
+
+	const addrA = "10.10.8.1:1"
+	// Get 无引用借出（inFlight==0）
+	connA, err := pool.Get(context.Background(), addrA, dialOpts...)
+	if err != nil {
+		t.Fatalf("Get A: %v", err)
+	}
+	if got := inFlightOf(pool, addrA); got != 0 {
+		t.Fatalf("Get must not increment inFlight, got %d", got)
+	}
+
+	// 启动在途一元 RPC，确保已进入服务端
+	invokeErr := make(chan error, 1)
+	go func() {
+		reply := &wrapperspb.StringValue{}
+		invokeErr <- connA.Invoke(context.Background(), "/nns.test.EchoService/Slow", wrapperspb.String("hello"), reply)
+	}()
+	<-entered
+
+	// 推进 10ms（远小于默认 1s 保护窗）
+	clockNano.Add(int64(10 * time.Millisecond))
+
+	// 并发尝试在满池下创建多个其他地址连接：全部必须被拒，不得关闭刚借出的 connA
+	const workers = 4
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			otherAddr := fmt.Sprintf("10.10.8.%d:%d", i+2, i+2)
+			_, createErr := pool.Get(context.Background(), otherAddr, dialOpts...)
+			errCh <- createErr
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+
+	for createErr := range errCh {
+		if createErr == nil || !strings.Contains(createErr.Error(), "max size") {
+			t.Fatalf("expected max size refusal while recent Get conn is in protection window, got: %v", createErr)
+		}
+	}
+	if state := connA.GetState(); state == connectivity.Shutdown {
+		t.Fatal("recently borrowed Get conn (10ms) was closed by LRU eviction (#308 regression)")
+	}
+
+	// 放行在途一元 RPC：必须正常完成，不报 client connection is closing
+	close(release)
+	select {
+	case callErr := <-invokeErr:
+		if callErr != nil {
+			t.Fatalf("in-flight unary RPC on Get conn failed: %v", callErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for in-flight unary RPC")
+	}
+
+	// 推进时间越过最小年龄保护窗（仍远小于 idleTTL=10m）：滚动发布 LRU 淘汰恢复
+	clockNano.Add(int64(defaultMinLRUEvictAge))
+	const addrNew = "10.10.8.99:99"
+	connNew, err := pool.Get(context.Background(), addrNew, dialOpts...)
+	if err != nil {
+		t.Fatalf("Get new addr after minAge elapsed must LRU-evict old conn, got: %v", err)
+	}
+	if connNew == nil {
+		t.Fatal("Get new addr returned nil conn")
+	}
+	if state := connA.GetState(); state != connectivity.Shutdown {
+		t.Errorf("expected aged conn A evicted (Shutdown), got %v", state)
+	}
+	pool.mu.RLock()
+	_, hasA := pool.conns[addrA]
+	_, hasNew := pool.conns[addrNew]
+	pool.mu.RUnlock()
+	if hasA || !hasNew {
+		t.Fatalf("pool entries after aged LRU eviction: A=%v new=%v, want false/true", hasA, hasNew)
+	}
+}
+
+// TestGRPCPool_LRU_EvictsOldestEligibleSkippingFresh 补充 #308 混合年龄边界：
+// 满池时跳过保护窗内的新条目、只淘汰已过保护窗的最旧条目；全部条目都在保护窗
+// 内时拒绝创建，任何刚借出的连接都不被关闭。
+func TestGRPCPool_LRU_EvictsOldestEligibleSkippingFresh(t *testing.T) {
+	now := time.Now()
+	pool := newGRPCPool(2, time.Hour)
+	pool.now = func() time.Time { return now }
+	defer pool.Close(context.Background())
+
+	const (
+		addrA = "10.10.9.1:1"
+		addrB = "10.10.9.2:2"
+		addrC = "10.10.9.3:3"
+		addrD = "10.10.9.4:4"
+	)
+
+	connA, err := pool.Get(context.Background(), addrA, withTestInsecureCreds())
+	if err != nil {
+		t.Fatalf("Get A: %v", err)
+	}
+	now = now.Add(2 * time.Second)
+	connB, err := pool.Get(context.Background(), addrB, withTestInsecureCreds())
+	if err != nil {
+		t.Fatalf("Get B: %v", err)
+	}
+	now = now.Add(10 * time.Millisecond)
+
+	// 此时 A 年龄 2.01s（可淘汰），B 年龄 10ms（保护窗内）→ 淘汰 A、保留 B
+	connC, err := pool.Get(context.Background(), addrC, withTestInsecureCreds())
+	if err != nil {
+		t.Fatalf("Get C: %v", err)
+	}
+	if state := connA.GetState(); state != connectivity.Shutdown {
+		t.Errorf("expected aged conn A evicted (Shutdown), got %v", state)
+	}
+	if state := connB.GetState(); state == connectivity.Shutdown {
+		t.Error("fresh conn B must not be evicted")
+	}
+
+	// 此时 B 年龄 20ms、C 年龄 10ms，全部在保护窗内 → 拒绝创建 D，B/C 均保留
+	now = now.Add(10 * time.Millisecond)
+	_, err = pool.Get(context.Background(), addrD, withTestInsecureCreds())
+	if err == nil || !strings.Contains(err.Error(), "max size") {
+		t.Fatalf("expected max size refusal when all entries are within minLRUEvictAge, got: %v", err)
+	}
+	if state := connB.GetState(); state == connectivity.Shutdown {
+		t.Error("fresh conn B was closed while in protection window")
+	}
+	if state := connC.GetState(); state == connectivity.Shutdown {
+		t.Error("fresh conn C was closed while in protection window")
 	}
 }
 

@@ -93,19 +93,50 @@ func resolveCallTimeout(serviceName string, reqTimeout time.Duration, readTimeou
 	return timeout
 }
 
+// maxHTTPRetry 是 HTTP 端点换实例重试次数的上限护栏（#307，与 httpx
+// WithRetryConfig 的 maxRetryAttempts=10 对齐）。Retry 来自 Nacos 运维配置，
+// 误写极大值（如 200）会把故障期每笔调用放大为数百次真实外呼、持续给对端加压
+// 并长占调用方 goroutine；超出上限时记 Warn 并钳制到本上限，负值钳 0。
+const maxHTTPRetry = 10
+
+// resolveHTTPRetry 解析并钳制 HTTP 换实例重试次数（#307）：负值钳 0，
+// 超过 maxHTTPRetry 时记 Warn 并钳制到 maxHTTPRetry。
+func resolveHTTPRetry(serviceName string, configured int) int {
+	if configured < 0 {
+		return 0
+	}
+	if configured > maxHTTPRetry {
+		epLog.Warn("http endpoint retry exceeds upper bound, clamping",
+			"service", serviceName, "configured", configured, "max", maxHTTPRetry)
+		return maxHTTPRetry
+	}
+	return configured
+}
+
 // attemptBackoff 是换实例重试的 attempt 间最小退避（#203）：短间隔即可
 // 打断对持续故障后端的紧循环连击，又不过度拉长最坏总耗时；服务端返回
-// Retry-After 建议且更长时取建议（#231，见 attemptBackoffFor）。
+// Retry-After 建议且更长时取建议（#231，见 attemptBackoffFor），并以
+// maxRetryAfterBackoff 封顶（#307）。
 const attemptBackoff = 50 * time.Millisecond
+
+// maxRetryAfterBackoff 是 Retry-After 建议等待的上界（#307）：服务端异常或
+// 限流返回超大 Retry-After（如 3600s）时，单次重试等待会被拉长到小时级、
+// 长占调用方 goroutine；超出上界时记 Warn 并截断到本上界。
+const maxRetryAfterBackoff = 30 * time.Second
 
 // attemptBackoffFor 计算本次失败后的 attempt 间等待：缺省 attemptBackoff，
 // 响应携带更长的 Retry-After 建议时取建议（#231）——此前全仓无 Retry-After
 // 解析，上游 429 Retry-After: 3 时仍按 50ms 连打，重试全落在限流窗口内。
-// 建议时长不做上限截断（服务端语义原样尊重），等待本身可被父 ctx 中断：
-// 调用方需要收紧总耗时时用带 deadline 的 ctx 或 per-request Timeout 之外的
-// 调用级超时表达。
+// 建议时长封顶在 maxRetryAfterBackoff（#307：超出上界时记 Warn 并截断），
+// 等待本身仍可被父 ctx 中断：调用方需要收紧总耗时时用带 deadline 的 ctx 或
+// per-request Timeout 之外的调用级超时表达。
 func attemptBackoffFor(err error) time.Duration {
 	if hint, ok := retryAfterHintOf(err); ok && hint > attemptBackoff {
+		if hint > maxRetryAfterBackoff {
+			epLog.Warn("http endpoint Retry-After exceeds upper bound, clamping",
+				"retry_after", hint.String(), "max", maxRetryAfterBackoff.String())
+			return maxRetryAfterBackoff
+		}
 		return hint
 	}
 	return attemptBackoff
@@ -186,7 +217,8 @@ func (f *HTTPEndpointFactory) ResetSelector(serviceName string) {
 
 // MakeEndpoint 为指定服务创建 HTTP 端点。
 //
-// 重试语义（消费服务配置 ServiceBasic.Retry，Nacos 配置缺省 3）：
+// 重试语义（消费服务配置 ServiceBasic.Retry，Nacos 配置缺省 3，钳制在
+// [0, maxHTTPRetry=10]，超出记 Warn，#307）：
 // 失败时换实例重试，最多额外 Retry 次尝试；**重试前先过幂等门**（#231）：
 // 仅幂等方法（GET/HEAD/PUT/DELETE/OPTIONS/TRACE）或显式置
 // HTTPRequest.Idempotent 的请求可重放，POST/PATCH 缺省不重试——副作用在
@@ -196,14 +228,15 @@ func (f *HTTPEndpointFactory) ResetSelector(serviceName string) {
 // （确定性请求错误）；ctx 取消/超时不重试（调用方主动放弃）；本地确定性
 // 错误（序列化/解码/选点，#123）重试同一输入恒失败，同样不重试、不计
 // 熔断样本。attempt 间退避缺省 attemptBackoff，响应携带更长的
-// Retry-After 建议时取建议（#231），等待可被 ctx 取消中断（#203），每次
-// 尝试前复查父 ctx。熔断 Do 包住整组尝试——一次调用计一次熔断样本
+// Retry-After 建议时取建议（#231）并封顶在 maxRetryAfterBackoff（30s，
+// 超出记 Warn，#307），等待可被 ctx 取消中断（#203），每次尝试前复查父
+// ctx。熔断 Do 包住整组尝试——一次调用计一次熔断样本
 // （与 httpx.WithCircuitBreaker + WithRetryConfig 的层次结构一致），避免
 // 单次调用的多次尝试撑爆连续失败计数。每次尝试独立 per-attempt 超时
 // （timeout = req.Timeout / 服务治理 ReadTimeout / defaultCallTimeout，
 // 逐请求同时设置读预算与 DoDeadline 总预算，#231），最坏总耗时为
 // (1+Retry) × timeout + Σ attempt 间退避（每次为
-// max(attemptBackoff, Retry-After 建议)）。
+// min(max(attemptBackoff, Retry-After 建议), maxRetryAfterBackoff)）。
 //
 // 分层边界（#96/#98）：实例发现与 selector 首建在熔断 Do 之外——
 // 「无实例」与「配置中心故障」都不是目标后端的故障，不构成熔断样本
@@ -224,10 +257,7 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 		}
 
 		basic := f.client.GetServiceBasic(serviceName)
-		retry := basic.Retry
-		if retry < 0 {
-			retry = 0
-		}
+		retryCount := resolveHTTPRetry(serviceName, basic.Retry)
 		// #75：两级超时均缺配（0）时兜底 defaultCallTimeout，而非
 		// WithTimeout(ctx, 0) 的立即 DeadlineExceeded
 		timeout := resolveCallTimeout(serviceName, req.Timeout, basic.ReadTimeout)
@@ -261,7 +291,7 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 		var result any
 		err = f.breakers.getOrCreate(serviceName).DoWithAcceptable(ctx, func() error {
 			var lastErr error
-			for attempt := 0; attempt <= retry; attempt++ {
+			for attempt := 0; attempt <= retryCount; attempt++ {
 				// #203：每次尝试前复查父 ctx——调用方取消/超时后不再发起
 				// 新尝试（此前 ctx 取消的错误被判可重试，紧循环白烧全部
 				// 重试预算）。已有 lastErr 时优先返回真实失败原因。
@@ -287,7 +317,7 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 					return attemptErr
 				}
 				lastErr = attemptErr
-				if attempt < retry {
+				if attempt < retryCount {
 					if f.metrics != nil {
 						f.metrics.ObserveRetry(serviceName, httpMetricsKind)
 					}

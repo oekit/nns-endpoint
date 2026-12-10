@@ -858,13 +858,17 @@ func TestResolveHTTPRetry_Bounds(t *testing.T) {
 		configured int
 		want       int
 		wantWarn   bool
+		warnKey    string
 	}{
-		{"negative clamped to zero", -5, 0, false},
-		{"zero unchanged", 0, 0, false},
-		{"within bound unchanged", 3, 3, false},
-		{"exact upper bound unchanged", maxHTTPRetry, maxHTTPRetry, false},
-		{"above upper bound clamped", maxHTTPRetry + 1, maxHTTPRetry, true},
-		{"misconfigured huge value clamped", 200, maxHTTPRetry, true},
+		{"negative clamped to zero with warn", -5, 0, true,
+			"http endpoint retry is negative, clamping to zero"},
+		{"zero unchanged", 0, 0, false, ""},
+		{"within bound unchanged", 3, 3, false, ""},
+		{"exact upper bound unchanged", maxHTTPRetry, maxHTTPRetry, false, ""},
+		{"above upper bound clamped", maxHTTPRetry + 1, maxHTTPRetry, true,
+			"http endpoint retry exceeds upper bound"},
+		{"misconfigured huge value clamped", 200, maxHTTPRetry, true,
+			"http endpoint retry exceeds upper bound"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs.reset()
@@ -872,7 +876,7 @@ func TestResolveHTTPRetry_Bounds(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("resolveHTTPRetry(%d) = %d, want %d", tc.configured, got, tc.want)
 			}
-			gotWarn := logs.hasWarn("http endpoint retry exceeds upper bound")
+			gotWarn := tc.warnKey != "" && logs.hasWarn(tc.warnKey)
 			if gotWarn != tc.wantWarn {
 				t.Fatalf("warn logged = %v, want %v", gotWarn, tc.wantWarn)
 			}

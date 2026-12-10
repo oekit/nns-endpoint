@@ -1,0 +1,44 @@
+# nns-endpoint API 生命周期清单
+#
+# 口径单源见 oekit/matrix-tools/docs/api-lifecycle-guide.md
+# （三档分级、breaking 定义、since 复算公式、嵌套模块边界与 symbols remove 纪律）。
+#
+# 双面设计（与 redisx / etcdx / httpx / k8s 等仓的 api-lifecycle.yaml 同源、
+# 独立成册）：本文件既是「声明面」（每个生产包的稳定性分级 + 定级理由，供消费方
+# 与 AI 对齐），也是「可执行面」（由 matrix-tools 的门禁脚本逐条校验，违反即红）。
+#
+#   1. 清单里登记的每个包，其**包注释标记**必须与本清单的 level 一致——
+#      「文档里写了但代码里没改」的漂移在门禁处变红；
+#   2. 清单必须覆盖**全部生产包**（新增包不登记 = 门禁报「未登记」）；
+#   3. Deprecated 条目必须给 replacement（完整符号路径）且该符号必须真实存在。
+#
+# 为什么清单住本仓、门禁住 matrix-tools：判定逻辑放治理仓，本仓只留声明面
+# （清单 + 包注释标记 + docs/api-compat.md），消费方依赖图不受影响。
+#
+# since 口径（口径书第二节单一公式）：since = 当前级别承诺的起点 =
+# 该包最后一次已公告 breaking 之后的下一个已发布版本；若该包自落地以来从未
+# 有过 breaking，则取该包首次落地的已发布版本。本仓无嵌套模块（仅根 go.mod），
+# 版本线为顶层 vX.Y.Z。定级两把尺：实测下游生产消费方计数 + 历史 breaking
+# 与判据成熟度，两个事实均写入 reason（消费方为零的包默认 Experimental）。
+#
+# 「实测消费方」口径（可复算）：oekit 工作区（/Users/zhangyi/XiaomiMiMoProjects/oekit）
+# 除 nns-endpoint 自身外的全部 git 仓，逐仓扫 HEAD 源码里 "github.com/oekit/nns-endpoint"
+# 及其子包的 Go import；伞仓 oekit 的 matrix.go 只有 BOM 元数据字符串、nns/doc.go
+# 的 godoc 示例路径只是文档提及，均不是 import，不计入。计数单位是「消费方仓数」
+# +「import 文件数」。跨 org 消费方按治理台账口径为零（matrix-tools/scripts/
+# cross_org_consumers.json 登记的候选仓零命中）。
+
+version: 1
+
+packages:
+  # ── Experimental（1 个）：本仓生产消费方为零，按口径书默认 Experimental ──
+  - pkg: .
+    level: Experimental
+    since: v0.5.5
+    reason: 服务调用端点抽象单源（包名 endpoint：Endpoint 函数签名使上层逻辑与具体协议解耦，HTTPEndpointFactory/GRPCEndpointFactory 集成 httpx/loadbalance 选点、gRPC 连接池复用、concurrency/breaker 规范熔断引擎；nns 生态的 HTTP/gRPC 端点装配层）。按本清单口径实测消费方 0 个仓 0 个 import 文件（org 内 go.mod require 仅伞仓 oekit 的 BOM 一行 v0.5.7，无 import 伴随；matrix.go 元数据字符串与 nns/doc.go 的 godoc 示例路径均不是 import，不计；跨 org 候选仓按治理台账口径零命中）——零生产下游按口径书默认 Experimental，升级风险自负。破坏史密集但已收口：v0.2.14 BREAKING（pool 缺凭据不再静默注入 insecure，PR #78）、v0.4.0 BREAKING（依赖地板抬 metrics v0.4.0/pkg v0.48.0/httpx v0.12.0 兼容层删除）、v0.5.4 BREAKING 双发（三处 Close 统一 Close(ctx) error + sync.Once 对齐仓规；删 sony/gobreaker 直接依赖、WithBreakerSettings 改 WithBreakerOptions 对齐规范引擎，nns-endpoint#267 与 httpx#312 同波）为最后已公告 breaking；v0.5.5 起收敛/additive（retry.IdempotentMethod 单源委托、v0.5.6 地板追平修组合编译、v0.5.7 重试钳制上界与 LRU 最小年龄保护均为收敛修复）。故稳定承诺自 v0.5.5（最后 breaking v0.5.4 的下一发布版）起算；首个真实消费方接手后再评估转 Stable。
+
+# 本波无 Deprecated 包，也无已标 // Deprecated: 的导出符号——symbols 段留空。
+# symbol 级退役登记口径（与 packages 段分工）：源码有 // Deprecated: 标记就必须
+# 在此注册 since/remove/reason/replacement 四件套；remove 为承诺删除的最晚版本，
+# 最新顶层 tag ≥ remove 而符号仍在 ⇒ 门禁判红。
+symbols:

@@ -99,10 +99,14 @@ func resolveCallTimeout(serviceName string, reqTimeout time.Duration, readTimeou
 // 并长占调用方 goroutine；超出上限时记 Warn 并钳制到本上限，负值钳 0。
 const maxHTTPRetry = 10
 
-// resolveHTTPRetry 解析并钳制 HTTP 换实例重试次数（#307）：负值钳 0，
-// 超过 maxHTTPRetry 时记 Warn 并钳制到 maxHTTPRetry。
+// resolveHTTPRetry 解析并钳制 HTTP 换实例重试次数（#307）：负值钳 0
+// （记 Warn——负值同为 Nacos 误配形态，如类型/符号写错会让重试被整体
+// 关闭且无信号，审计 P3-3 与超限钳制对称收口），超过 maxHTTPRetry 时
+// 记 Warn 并钳制到 maxHTTPRetry。
 func resolveHTTPRetry(serviceName string, configured int) int {
 	if configured < 0 {
+		epLog.Warn("http endpoint retry is negative, clamping to zero",
+			"service", serviceName, "configured", configured)
 		return 0
 	}
 	if configured > maxHTTPRetry {

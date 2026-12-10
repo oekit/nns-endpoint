@@ -2,6 +2,10 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.5.8] — 2026-12-10
+
+- feat(api-lifecycle): 接入 API 生命周期清单与门禁（--check-compat-doc）（#319）; fix(http): 负值 Retry 钳 0 补对称 Warn（审计 P3-3，#320）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388）; build: 矩阵依赖地板对齐（#311）
+
 ## [v0.5.7] — 2026-12-08
 
 - fix(http): 换实例重试次数钳制上界 10、Retry-After 建议退避截断上界 30s 并记 Warn（#307）; fix(pool): GRPCPool LRU 淘汰新增 1s 最小年龄门槛保护刚经 Get 借出的在途连接（#308）

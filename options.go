@@ -28,8 +28,11 @@ var (
 	_ [0]struct{} = [resilience.BreakerValueHalfOpen - int(breaker.StateHalfOpen)]struct{}{}
 )
 
-// defaultBreakerOptions 是 per-service 熔断器的默认参数（breaker.BreakerOption
-// 模板；v0.30.0 前为硬编码，此后作为 WithBreakerOptions 未覆盖项的缺省值）。
+// defaultBreakerOptions 是 per-service 熔断器的缺省模板（#348）：作为
+// WithBreakerOptions 用户模板**未覆盖槽位**的缺省层，在 per-service 实例化点
+// （breakerTemplate.newBreaker）先铺底、用户模板随后覆盖同槽位——不在
+// newFactoryConfig 构造期与用户选项并列铺底（整体替换语义下那等于把缺省
+// 模板交给用户模板一锅端）。
 //
 // 与旧 gobreaker 缺省的映射：ReadyToTrip(ConsecutiveFailures > 5) →
 // WithConsecutiveFailures(6)；Timeout 30s（open→half-open）→ WithCooldown(30s)；
@@ -58,13 +61,26 @@ type factoryConfig struct {
 // EndpointFactoryOption 是端点工厂（HTTP/gRPC）的配置函数类型。
 type EndpointFactoryOption func(*factoryConfig)
 
-// WithBreakerOptions 设置 per-service 熔断器的 breaker.BreakerOption 模板
+// WithBreakerOptions 设置 per-service 熔断器的 breaker.BreakerOption 用户模板
 // （BREAKING：旧 `WithBreakerSettings(gobreaker.Settings)` 随 sony/gobreaker
 // 依赖一并删除；熔断引擎统一为 concurrency/breaker——矩阵规范引擎）。
 //
 // 模板在工厂内按服务实例化：每次 per-service 首建即
 // `breaker.NewBreaker(kind+":"+service, opts...)`。失败判定固定为
 // "4xx 不计熔断失败"（breakerSuccessful：调用方请求错误与对端健康无关）。
+//
+// 合并语义（#348，实现与承诺对齐）：本选项的模板是**缺省模板之上的未覆盖
+// 槽位定制**，不是整体替换——实例化时先应用缺省模板 defaultBreakerOptions
+// （WithConsecutiveFailures(6) + WithCooldown(30s)），再应用本模板，同槽位
+// 后者生效（引擎 newBreakerConfig「铺底后逐项应用」的单源语义）。因此：
+//   - 只传 WithCooldown(60s)：连续失败缺省 6 仍在（修复前整体替换会静默
+//     丢弃它，计数型触发落到引擎缺省 0=关闭，低 QPS 依赖永不熔断）；
+//   - 显式传 WithConsecutiveFailures(3)：覆盖缺省 6。
+//
+// 槽位**可覆盖、不可摘除**（引擎契约）：WithCooldown 无合法「取消」入参
+// （引擎对 d<=0 panic；「回落 probeTimeout」只能以不传表达，本工厂恒有缺省）；
+// 计数型关闭用 WithConsecutiveFailures(0) 显式表达（引擎允许 0=关闭）。
+// 多次调用本选项以最后一次的用户模板为准。
 //
 // 槽位说明：工厂占用结构化迁移事件槽位（WithBreakerStateChangeEvent）做
 // 迁移日志与 resilience 指标打点（最后应用、不被模板漂移）；自定义迁移回调
@@ -143,9 +159,12 @@ type breakerTemplate struct {
 	metrics *resilience.Metrics
 }
 
-// newFactoryConfig 合并默认参数与用户选项。
+// newFactoryConfig 合并用户选项。缺省熔断模板不在构造期铺底（#348）：
+// 构造期铺底会被 WithBreakerOptions 的用户模板整体覆盖（整体替换语义下
+// 「未覆盖槽位取缺省」的承诺落空），改为实例化点先铺缺省层再覆盖用户层
+// ——见 breakerTemplate.newBreaker。
 func newFactoryConfig(opts []EndpointFactoryOption) *factoryConfig {
-	cfg := &factoryConfig{breakerOpts: defaultBreakerOptions()}
+	cfg := &factoryConfig{}
 	for _, opt := range opts {
 		opt(cfg)
 	}
@@ -158,16 +177,20 @@ func newBreakerTemplate(cfg *factoryConfig) breakerTemplate {
 	return breakerTemplate{opts: cfg.breakerOpts, metrics: cfg.metrics}
 }
 
-// newBreaker 实例化一个 per-service 熔断器：用户模板选项先应用，工厂观测
-// 接线（结构化迁移事件槽位）最后应用——迁移打点不随模板漂移；用户自定义
-// 迁移回调走 WithBreakerStateChangeHandler（legacy 槽位，并存独立触发）。
+// newBreaker 实例化一个 per-service 熔断器：缺省模板先铺底，用户模板随后
+// 覆盖同槽位（#348——「未覆盖项取缺省」的合并语义由引擎 newBreakerConfig
+// 「铺底后逐项应用」单源背书），工厂观测接线（结构化迁移事件槽位）最后
+// 应用——迁移打点不随模板漂移；用户自定义迁移回调走
+// WithBreakerStateChangeHandler（legacy 槽位，并存独立触发）。
 //
 // 失败判定不在模板层（canonical 引擎的 acceptable 是每次 Do 调用参数），
 // 由 HTTP/gRPC 两个工厂经 DoWithAcceptable 统一传入 breakerSuccessful
 // （4xx 不计熔断失败）。
 func (t breakerTemplate) newBreaker(kind, serviceName string) breaker.Breaker {
-	opts := make([]breaker.BreakerOption, 0, len(t.opts)+1)
-	opts = append(opts, t.opts...)
+	defaults := defaultBreakerOptions()
+	opts := make([]breaker.BreakerOption, 0, len(defaults)+len(t.opts)+1)
+	opts = append(opts, defaults...) // 缺省层铺底（#348）
+	opts = append(opts, t.opts...)   // 用户模板覆盖同槽位（后者生效）
 	opts = append(opts, breaker.WithBreakerStateChangeEvent(t.observeTransition(kind, serviceName)))
 
 	if t.metrics != nil {

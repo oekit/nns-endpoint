@@ -8,7 +8,7 @@ require (
 	github.com/oekit/httpx v0.17.0
 	github.com/oekit/logx v0.16.0
 	github.com/oekit/metrics v0.5.0
-	github.com/oekit/nns v0.14.2
+	github.com/oekit/nns v0.15.0
 	github.com/oekit/pkg v0.85.0
 	github.com/oekit/registry v0.11.5
 	github.com/oekit/registry/nacos v0.4.2
@@ -65,7 +65,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
 	github.com/oekit/core v0.23.1 // indirect
-	github.com/oekit/nns/nacos v0.2.1
+	github.com/oekit/nns/nacos v0.3.0
 	github.com/oekit/registry/nacosimpl v0.3.4 // indirect
 	github.com/orcaman/concurrent-map v1.0.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect

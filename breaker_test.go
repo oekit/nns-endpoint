@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	breaker "github.com/oekit/concurrency/breaker"
 	nnsclient "github.com/oekit/nns/client"
@@ -143,6 +144,72 @@ func TestResetSelector_AppliesToExistingEndpoints(t *testing.T) {
 	}
 	if fresh == old {
 		t.Fatal("existing endpoint still uses the old selector after ResetSelector")
+	}
+}
+
+// TestBreakerTemplate_PartialOverrideKeepsDefaults 回归（#348）：WithBreakerOptions
+// 是「缺省模板之上的未覆盖槽位定制」而非整体替换——只传 WithCooldown，
+// WithConsecutiveFailures(6) 缺省仍生效：5 次连续失败不熔断、第 6 次熔断 open。
+// 修复前整体替换把用户模板一锅端（c.breakerOpts = opts），consecutive 落到
+// 引擎缺省 0（计数型关闭，纯速率型受保护阈值制约低 QPS 永不触发）——文档
+// 承诺与实现漂移，熔断静默失效。
+func TestBreakerTemplate_PartialOverrideKeepsDefaults(t *testing.T) {
+	tmpl := newBreakerTemplate(newFactoryConfig([]EndpointFactoryOption{
+		WithBreakerOptions(breaker.WithCooldown(time.Hour)),
+	}))
+	b := tmpl.newBreaker("test", "svc-partial")
+
+	fail := func() error { return errors.New("boom") }
+	for i := 0; i < 5; i++ {
+		if err := b.Do(context.Background(), fail); err == nil {
+			t.Fatalf("sample %d: expected failure", i+1)
+		}
+	}
+	if b.State() != breaker.StateClosed {
+		t.Fatalf("5 consecutive failures must not trip the default-6 breaker, got %v", b.State())
+	}
+	if err := b.Do(context.Background(), fail); err == nil {
+		t.Fatal("expected failure sample")
+	}
+	if b.State() != breaker.StateOpen {
+		t.Fatalf("6th consecutive failure must trip (default 6 preserved under partial override, #348), got %v", b.State())
+	}
+}
+
+// TestBreakerTemplate_ExplicitFullCoverage 回归（#348）：显式全传 ⇒ 全覆盖。
+// WithConsecutiveFailures(2) 覆盖缺省 6（2 次失败即 trip）；WithCooldown(10ms)
+// 覆盖缺省 30s（冷却期满后半开探测放行——sleep 120ms 远小于缺省 30s，若
+// 用户冷却未生效必被拒；WithForcePass(1h) 把 open 态 forcePass 探活通道关到
+// 测试窗外，冷却期后的放行只能来自半开探测，归因唯一）。
+func TestBreakerTemplate_ExplicitFullCoverage(t *testing.T) {
+	tmpl := newBreakerTemplate(newFactoryConfig([]EndpointFactoryOption{
+		WithBreakerOptions(
+			breaker.WithConsecutiveFailures(2),
+			breaker.WithCooldown(10*time.Millisecond),
+			breaker.WithForcePass(time.Hour),
+		),
+	}))
+	b := tmpl.newBreaker("test", "svc-full")
+
+	fail := func() error { return errors.New("boom") }
+	if err := b.Do(context.Background(), fail); err == nil {
+		t.Fatal("expected failure sample")
+	}
+	if b.State() != breaker.StateClosed {
+		t.Fatalf("1 failure must not trip a consecutive-2 breaker, got %v", b.State())
+	}
+	if err := b.Do(context.Background(), fail); err == nil {
+		t.Fatal("expected failure sample")
+	}
+	if b.State() != breaker.StateOpen {
+		t.Fatalf("2 consecutive failures must trip (explicit override of default 6, #348), got %v", b.State())
+	}
+
+	// 冷却覆盖断言：用户 10ms 冷却远早于缺省 30s 期满
+	time.Sleep(120 * time.Millisecond)
+	if err := b.Do(context.Background(), func() error { return nil }); err != nil {
+		t.Fatalf("half-open probe must be allowed after user cooldown (10ms); "+
+			"still rejected means the default 30s cooldown leaked in (#348): %v", err)
 	}
 }
 

@@ -65,7 +65,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
 	github.com/oekit/core v0.23.1 // indirect
-	github.com/oekit/nns/nacos v0.2.1
+	github.com/oekit/nns/nacos v0.3.0
 	github.com/oekit/registry/nacosimpl v0.3.4 // indirect
 	github.com/orcaman/concurrent-map v1.0.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect

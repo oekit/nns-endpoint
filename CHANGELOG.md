@@ -2,6 +2,10 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.5.9] — 2026-12-22
+
+- build: nns 地板抬至 v0.15.0 + nns/nacos v0.3.0（ProviderFunc BREAKING 三返回契约对齐，修复已发布 v0.5.8 与 nns v0.15.0 组合编译失败；PR #354）
+
 ## [v0.5.8] — 2026-12-10
 
 - feat(api-lifecycle): 接入 API 生命周期清单与门禁（--check-compat-doc）（#319）; fix(http): 负值 Retry 钳 0 补对称 Warn（审计 P3-3，#320）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388）; build: 矩阵依赖地板对齐（#311）

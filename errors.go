@@ -46,8 +46,8 @@ type statusError struct {
 	// retryAfter 是本次响应的 Retry-After 建议（#231）：429/503 配
 	// Retry-After 是限流的标准形态，重试等待据此退避而不是恒走固定
 	// attemptBackoff。hasRetryAfter 区分「未携带」与「Retry-After: 0」
-	// （0 是合法建议：立即重试），与 concurrency/retry/httpx.ParseRetryAfter
-	// 的 (d, ok) 口径一致。
+	// （0 是合法建议：立即重试），与 pkg/httpjson.ParseRetryAfter 的
+	// (d, ok) 口径一致。
 	retryAfter    time.Duration
 	hasRetryAfter bool
 }

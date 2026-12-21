@@ -34,8 +34,8 @@ packages:
   # ── Experimental（1 个）：本仓生产消费方为零，按口径书默认 Experimental ──
   - pkg: .
     level: Experimental
-    since: v0.5.5
-    reason: 服务调用端点抽象单源（包名 endpoint：Endpoint 函数签名使上层逻辑与具体协议解耦，HTTPEndpointFactory/GRPCEndpointFactory 集成 httpx/loadbalance 选点、gRPC 连接池复用、concurrency/breaker 规范熔断引擎；nns 生态的 HTTP/gRPC 端点装配层）。按本清单口径实测消费方 0 个仓 0 个 import 文件（org 内 go.mod require 仅伞仓 oekit 的 BOM 一行 v0.5.7，无 import 伴随；matrix.go 元数据字符串与 nns/doc.go 的 godoc 示例路径均不是 import，不计；跨 org 候选仓按治理台账口径零命中）——零生产下游按口径书默认 Experimental，升级风险自负。破坏史密集但已收口：v0.2.14 BREAKING（pool 缺凭据不再静默注入 insecure，PR #78）、v0.4.0 BREAKING（依赖地板抬 metrics v0.4.0/pkg v0.48.0/httpx v0.12.0 兼容层删除）、v0.5.4 BREAKING 双发（三处 Close 统一 Close(ctx) error + sync.Once 对齐仓规；删 sony/gobreaker 直接依赖、WithBreakerSettings 改 WithBreakerOptions 对齐规范引擎，nns-endpoint#267 与 httpx#312 同波）为最后已公告 breaking；v0.5.5 起收敛/additive（retry.IdempotentMethod 单源委托、v0.5.6 地板追平修组合编译、v0.5.7 重试钳制上界与 LRU 最小年龄保护均为收敛修复）。故稳定承诺自 v0.5.5（最后 breaking v0.5.4 的下一发布版）起算；首个真实消费方接手后再评估转 Stable。
+    since: v0.6.0
+    reason: 服务调用端点抽象单源（包名 endpoint：Endpoint 函数签名使上层逻辑与具体协议解耦，HTTPEndpointFactory/GRPCEndpointFactory 集成 httpx/loadbalance 选点、gRPC 连接池复用、concurrency/breaker 规范熔断引擎；nns 生态的 HTTP/gRPC 端点装配层）。按本清单口径实测消费方 0 个仓 0 个 import 文件（org 内 go.mod require 仅伞仓 oekit 的 BOM 一行 v0.5.7，无 import 伴随；matrix.go 元数据字符串与 nns/doc.go 的 godoc 示例路径均不是 import，不计；跨 org 候选仓按治理台账口径零命中）——零生产下游按口径书默认 Experimental，升级风险自负。破坏史密集：v0.2.14 BREAKING（pool 缺凭据不再静默注入 insecure，PR #78）、v0.4.0 BREAKING（依赖地板抬 metrics v0.4.0/pkg v0.48.0/httpx v0.12.0 兼容层删除）、v0.5.4 BREAKING 双发（三处 Close 统一 Close(ctx) error + sync.Once 对齐仓规；删 sony/gobreaker 直接依赖、WithBreakerSettings 改 WithBreakerOptions 对齐规范引擎）；v0.6.0 再公告 breaking：NewGRPCPool 变参改显式 NewGRPCPool(maxSize int) 且 maxSize<=0 构造期 panic（对齐 WithPoolMaxSize）、selector 构造直接走规范策略名（不再经 NormalizeSelectorName 别名归一）、Retry-After 解析迁 pkg/httpjson.ParseRetryAfter、options docs 去除 legacy 熔断回调槽位表述（工厂独占状态变化事件槽位）。消费方为零 ⇒ since 记本波目标发布版本 v0.6.0；首个真实消费方接手后再评估转 Stable。
 
 # 本波无 Deprecated 包，也无已标 // Deprecated: 的导出符号——symbols 段留空。
 # symbol 级退役登记口径（与 packages 段分工）：源码有 // Deprecated: 标记就必须

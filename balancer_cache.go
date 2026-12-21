@@ -130,7 +130,7 @@ func (c *selectorCache) buildSelector(ctx context.Context, serviceName string) (
 		// 下次调用重试首建（配置恢复后 p2c 等策略即正常生效）
 		return nil, pkgerrors.Wrapf(err, "get service config")
 	}
-	created, err := loadbalance.NewSelector(loadbalance.NormalizeSelectorName(basic.Lb))
+	created, err := loadbalance.NewSelector(basic.Lb)
 	if err != nil {
 		epLog.Warn("unsupported lb strategy, fallback to round-robin", "strategy", basic.Lb, "service", serviceName)
 		created, err = loadbalance.NewSelector(loadbalance.StrategyRoundRobin)

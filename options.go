@@ -82,10 +82,9 @@ type EndpointFactoryOption func(*factoryConfig)
 // 计数型关闭用 WithConsecutiveFailures(0) 显式表达（引擎允许 0=关闭）。
 // 多次调用本选项以最后一次的用户模板为准。
 //
-// 槽位说明：工厂占用结构化迁移事件槽位（WithBreakerStateChangeEvent）做
-// 迁移日志与 resilience 指标打点（最后应用、不被模板漂移）；自定义迁移回调
-// 请用 WithBreakerStateChangeHandler（legacy 槽位，与事件槽位并存、各自独立
-// 触发）——在模板里再传 WithBreakerStateChangeEvent 会被工厂接线覆盖。
+// 槽位说明：熔断状态变化事件槽位由工厂独占（WithBreakerStateChangeEvent，
+// 做迁移日志与 resilience 指标打点，最后应用、不被模板漂移）；模板里再传
+// 状态变化事件钩子会被工厂接线覆盖。
 func WithBreakerOptions(opts ...breaker.BreakerOption) EndpointFactoryOption {
 	return func(c *factoryConfig) {
 		c.breakerOpts = opts
@@ -122,7 +121,7 @@ func WithPoolIdleTTL(idleTTL time.Duration) EndpointFactoryOption {
 
 // WithSelector 注入节点选择器（loadbalance.Selector），覆盖服务治理配置
 // 中的 lb 策略；nil 被忽略。未注入时按服务配置的 Lb 字段经
-// loadbalance.NewSelector 构造（不可识别回退 roundrobin）。
+// loadbalance.NewSelector 以规范策略名构造（不可识别回退 roundrobin）。
 func WithSelector(sel loadbalance.Selector) EndpointFactoryOption {
 	return func(c *factoryConfig) {
 		if sel != nil {
@@ -179,9 +178,9 @@ func newBreakerTemplate(cfg *factoryConfig) breakerTemplate {
 
 // newBreaker 实例化一个 per-service 熔断器：缺省模板先铺底，用户模板随后
 // 覆盖同槽位（#348——「未覆盖项取缺省」的合并语义由引擎 newBreakerConfig
-// 「铺底后逐项应用」单源背书），工厂观测接线（结构化迁移事件槽位）最后
-// 应用——迁移打点不随模板漂移；用户自定义迁移回调走
-// WithBreakerStateChangeHandler（legacy 槽位，并存独立触发）。
+// 「铺底后逐项应用」单源背书），工厂观测接线（状态变化事件槽位）最后
+// 应用——迁移打点不随模板漂移；状态变化事件槽位由工厂独占，模板里的
+// 状态变化事件钩子会被工厂接线覆盖。
 //
 // 失败判定不在模板层（canonical 引擎的 acceptable 是每次 Do 调用参数），
 // 由 HTTP/gRPC 两个工厂经 DoWithAcceptable 统一传入 breakerSuccessful

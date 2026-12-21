@@ -88,21 +88,16 @@ type GRPCPool struct {
 
 // NewGRPCPool 创建一个新的 gRPC 连接池实例。
 //
-// maxSize 可省略（缺省 defaultMaxPoolSize）；显式传入 ≤0 的值同样回退
-// 默认值（原 NewGRPCPoolWithSize 的守卫语义）。两个构造器除 maxSize 外
-// 逐行相同、且带尺寸形态全工作区仅测试使用（#134）——合并为单一构造器，
-// 公开面少一个入口。idleTTL 走工厂选项 WithPoolIdleTTL（#231）或本包内
-// newGRPCPool（测试可直改字段）。
-func NewGRPCPool(maxSize ...int) *GRPCPool {
-	if len(maxSize) > 1 {
-		// 构造期非法值 fail-fast（AGENTS.md Option 总则）：变参误用即编程错误
-		panic("nns-endpoint: NewGRPCPool accepts at most one maxSize argument")
+// maxSize 为必填的池容量上限，必须 > 0；≤0 是构造期非法值（fail-fast panic，
+// 与 WithPoolMaxSize 同口径，AGENTS.md Option 总则）——此前变参形态把
+// ≤0 静默回退默认值，掩盖配置错误。默认容量 defaultMaxPoolSize（128）由
+// 调用方显式传入（工厂路径不经本构造器，缺省由 newGRPCPool 兜底）。idleTTL
+// 走工厂选项 WithPoolIdleTTL（#231）或本包内 newGRPCPool（测试可直改字段）。
+func NewGRPCPool(maxSize int) *GRPCPool {
+	if maxSize <= 0 {
+		panic("nns-endpoint: NewGRPCPool requires maxSize > 0")
 	}
-	size := defaultMaxPoolSize
-	if len(maxSize) == 1 && maxSize[0] > 0 {
-		size = maxSize[0]
-	}
-	return newGRPCPool(size, 0)
+	return newGRPCPool(maxSize, 0)
 }
 
 // newGRPCPool 是连接池的内部构造器：maxSize/idleTTL ≤0 回退默认值

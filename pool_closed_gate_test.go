@@ -13,7 +13,7 @@ import (
 // 此前 Close 只清理现存连接、不登记终态，此后的 Get/Acquire 走 create()
 // 照常 grpc.NewClient 写回池——池在「终结」后照常复活。
 func TestGRPCPool_Close_TerminalGate(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 
 	// 前置：Close 前正常建连（NewClient 非阻塞，无需真实 server）
 	conn, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
@@ -40,7 +40,7 @@ func TestGRPCPool_Close_TerminalGate(t *testing.T) {
 // 直至 maxSize 后靠 idleTTL 驱逐勉强自净——但驱逐只关旧连接、新调用继续
 // 新建，长期停机尾流量下无上界循环。
 func TestGRPCPool_Close_NoConnRevival_LeakRegression(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 
 	if _, err := pool.Acquire(context.Background(), "127.0.0.1:0", withTestInsecureCreds()); err != nil {
 		t.Fatalf("Acquire before close: %v", err)
@@ -65,7 +65,7 @@ func TestGRPCPool_Close_NoConnRevival_LeakRegression(t *testing.T) {
 // 竞态下，Get/Acquire 要么成功（Close 前已建连）要么返回 ErrPoolClosed，
 // 绝不出现「Close 后新建连接」（-race 下回归钉）。
 func TestGRPCPool_ConcurrentCloseAndGet(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

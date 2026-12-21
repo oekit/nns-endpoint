@@ -22,7 +22,7 @@ import (
 // same address return the same *grpc.ClientConn. Pool reuse is the whole
 // point of the pool — without it, every RPC would pay the dial cost.
 func TestGRPCPool_Get_CachesConnection(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	// Use a real routable address (127.0.0.1:0 is a kernel-chosen port —
@@ -50,7 +50,7 @@ func TestGRPCPool_Get_CachesConnection(t *testing.T) {
 // TestGRPCPool_Get_DifferentAddressDifferentConn covers the cache-miss
 // path: a different address must produce a different *grpc.ClientConn.
 func TestGRPCPool_Get_DifferentAddressDifferentConn(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	conn1, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
@@ -74,7 +74,7 @@ func TestGRPCPool_Get_DifferentAddressDifferentConn(t *testing.T) {
 // grpc.DialOption is passed through to grpc.NewClient. We use a custom
 // unary interceptor (a non-deprecated option) to exercise the path.
 func TestGRPCPool_Get_RespectsExtraOptions(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	called := false
@@ -105,7 +105,7 @@ func TestGRPCPool_Get_RespectsExtraOptions(t *testing.T) {
 // instead of silently rebuilding a connection (#148：Close 是终结操作，
 // 行为由「复活池」改为「终态闸」）。
 func TestGRPCPool_Close_ClearsAllConnections(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 
 	conn1, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
 	if err != nil {
@@ -133,7 +133,7 @@ func TestGRPCPool_Close_ClearsAllConnections(t *testing.T) {
 // "no transport security set" 错误（fail-closed，静默明文才是缺陷），
 // 显式传入 insecure 凭据则正常建连。
 func TestGRPCPool_Get_RequiresExplicitCredentials(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	// 不传凭据：显式报错，而非静默明文
@@ -160,7 +160,7 @@ func TestGRPCPool_Get_RequiresExplicitCredentials(t *testing.T) {
 // path inside the same pool. The pool must detect the Shutdown state and
 // create a fresh connection.
 func TestGRPCPool_Get_AfterShutdownRecreates(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	conn1, err := pool.Get(context.Background(), "127.0.0.1:0", withTestInsecureCreds())
@@ -264,7 +264,7 @@ func newTestClientConn(t *testing.T, addr string) *grpc.ClientConn {
 // 修复前 Get 在 RUnlock 与 return 之间不校验身份，并发驱逐 Close 连接后
 // 仍会把已关闭连接返回给调用方。
 func TestGRPCPool_Touch_IdentityCheck(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	const addr = "svc:1"
@@ -327,7 +327,7 @@ func TestGRPCPool_Touch_IdentityCheck(t *testing.T) {
 // 注意：不在这里断言返回连接的 connectivity 状态——Get 返回后 churn 方
 // 可能立即关闭该连接，对返回值的断言本身存在无法消除的竞态。
 func TestGRPCPool_Touch_ConcurrentReplaceRetry(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	const (
@@ -415,7 +415,7 @@ func TestGRPCPool_Acquire_SparesInFlightFromIdleEvict(t *testing.T) {
 		},
 	})
 
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	pool.idleTTL = 250 * time.Millisecond
 	defer pool.Close(context.Background())
 
@@ -687,7 +687,7 @@ func TestGRPCFactory_PoolOptionsInvalidPanic(t *testing.T) {
 // TestGRPCPool_Acquire_ReusesCachedConnection 验证 Acquire 与 Get 共享同一
 // 连接缓存，且在途引用随配对 Acquire/Release 增减、Get（无引用借出）不动账。
 func TestGRPCPool_Acquire_ReusesCachedConnection(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	const addr = "10.9.2.1:1"
@@ -726,7 +726,7 @@ func TestGRPCPool_Acquire_ReusesCachedConnection(t *testing.T) {
 //   - 配对归还 → 引用减一、lastUsed 刷新（空闲计时从归还时刻起算）；
 //   - 归还后过期 → 连接重新参与空闲驱逐。
 func TestGRPCPool_Release_IdentityCheck(t *testing.T) {
-	pool := NewGRPCPool()
+	pool := NewGRPCPool(defaultMaxPoolSize)
 	defer pool.Close(context.Background())
 
 	const addr = "10.9.1.1:1"
@@ -1036,32 +1036,31 @@ func TestGRPCPool_Create_FullPoolEvictsIdleOtherAddr(t *testing.T) {
 	}
 }
 
-// TestGRPCPool_ConstructorConsolidated 是 #134 的回归测试：构造器收敛为
-// NewGRPCPool(maxSize ...int) 单入口——无参默认、显式正值生效、非正值回退
-// 默认（原 NewGRPCPoolWithSize 的守卫语义）。
-func TestGRPCPool_ConstructorConsolidated(t *testing.T) {
-	if p := NewGRPCPool(); p.maxSize != defaultMaxPoolSize {
-		t.Errorf("no-arg: expected default maxSize %d, got %d", defaultMaxPoolSize, p.maxSize)
+// TestGRPCPool_ConstructorExplicitSize 钉住显式非变参构造器：正值生效；
+// maxSize<=0 构造期 panic（与 WithPoolMaxSize 同口径 fail-fast，AGENTS.md
+// Option 总则①），不再静默回退默认值。
+func TestGRPCPool_ConstructorExplicitSize(t *testing.T) {
+	if p := NewGRPCPool(defaultMaxPoolSize); p.maxSize != defaultMaxPoolSize {
+		t.Errorf("default size: expected maxSize %d, got %d", defaultMaxPoolSize, p.maxSize)
 	}
 	if p := NewGRPCPool(7); p.maxSize != 7 {
 		t.Errorf("explicit size: expected 7, got %d", p.maxSize)
 	}
 	for _, bad := range []int{0, -5} {
-		if p := NewGRPCPool(bad); p.maxSize != defaultMaxPoolSize {
-			t.Errorf("non-positive size %d: expected fallback to default %d, got %d", bad, defaultMaxPoolSize, p.maxSize)
-		}
+		func(size int) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Errorf("NewGRPCPool(%d): expected panic, got none", size)
+					return
+				}
+				if msg, ok := r.(string); !ok || !strings.Contains(msg, "maxSize > 0") {
+					t.Errorf("NewGRPCPool(%d): panic = %v, want message mentioning maxSize > 0", size, r)
+				}
+			}()
+			_ = NewGRPCPool(size)
+		}(bad)
 	}
-}
-
-// TestGRPCPool_ConstructorRejectsMultipleArgs 钉住变参误用 fail-fast：
-// 多于一个 maxSize 是编程错误，构造期 panic（AGENTS.md Option 总则①）。
-func TestGRPCPool_ConstructorRejectsMultipleArgs(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic when passing more than one maxSize argument")
-		}
-	}()
-	_ = NewGRPCPool(1, 2)
 }
 
 // erroringSelector 选点恒失败（#137 回归测试用）。

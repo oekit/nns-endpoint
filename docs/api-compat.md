@@ -51,7 +51,7 @@ breaking = 改已有导出符号的签名 / 改可观测语义 / 改默认值 / 
 
 | 包 | 级别 | since | 说明 |
 |---|---|---|---|
-| `.`（包名 `endpoint`） | Experimental | v0.5.5 | 服务调用端点抽象单源（HTTP/gRPC 工厂 + 连接池 + 规范熔断引擎）：生产消费方为零，不承诺兼容 |
+| `.`（包名 `endpoint`） | Experimental | v0.6.0 | 服务调用端点抽象单源（HTTP/gRPC 工厂 + 连接池 + 规范熔断引擎）：生产消费方为零；v0.6.0 起 NewGRPCPool 显式非变参且非法 maxSize panic、selector 走规范名、Retry-After 解析迁 pkg/httpjson |
 
 本波无 Deprecated 包，也无已标 `// Deprecated:` 的导出符号，`symbols` 段留空。
 后续符号退役按四件套登记（`since` / `remove` / `reason` / `replacement`），
@@ -76,9 +76,12 @@ breaking = 改已有导出符号的签名 / 改可观测语义 / 改默认值 / 
   三者兼容层均已删）、v0.5.4 BREAKING 双发（三处 Close 统一
   `Close(ctx) error` + sync.Once 对齐仓规；删 sony/gobreaker 直接依赖，
   `WithBreakerSettings` 改 `WithBreakerOptions` 对齐规范引擎，nns-endpoint#267
-  与 httpx#312 同波）为最后已公告 breaking；v0.5.5 起收敛/additive（retry
-  单源委托、v0.5.6 地板追平修组合编译、v0.5.7 重试钳制与 LRU 年龄门槛均为
-  收敛修复）⇒ 承诺自 **v0.5.5**（最后 breaking v0.5.4 的下一发布版）起算。
+  与 httpx#312 同波）；v0.6.0 再公告 breaking（`NewGRPCPool` 由变参改为显式
+  `NewGRPCPool(maxSize int)` 且 `maxSize<=0` 构造期 panic 对齐
+  `WithPoolMaxSize`；selector 构造直接走规范策略名，不再经
+  `NormalizeSelectorName`；Retry-After 解析迁 `pkg/httpjson.ParseRetryAfter`；
+  options 文档去除 legacy 熔断回调槽位表述，工厂独占状态变化事件槽位）⇒
+  承诺自 **v0.6.0**（本波目标发布版本）起算。
 
 > 口径边界：本表只统计 oekit 工作区内可复算的 Go import。矩阵外的下游若出现，
 > 应先把该仓纳入同一口径统计，再按「有真实下游 + 接口面定型」评估晋升，而不是

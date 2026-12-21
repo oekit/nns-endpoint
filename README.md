@@ -73,6 +73,8 @@ _, err := ep(ctx, endpoint.GRPCRequest{
   仅适合**短平快一元调用**（耗时远小于 1s 保护窗与 `idleTTL`）；**慢调用与
   流式 RPC 一律使用 `Acquire`/`Release` 配对**，在途引用计数期间连接不会被
   任何驱逐路径关闭。
+- **`NewGRPCPool(maxSize int)`**：显式非变参构造，`maxSize` 必须 > 0（≤0
+  构造期 panic，与 `WithPoolMaxSize` 同口径）；缺省上限 128。
 
 ## 边界
 

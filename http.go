@@ -14,13 +14,13 @@ import (
 
 	"github.com/oekit/metrics/resilience"
 	pkgerrors "github.com/oekit/pkg/errors"
+	"github.com/oekit/pkg/httpjson"
 	"github.com/oekit/pkg/pathx"
 	"github.com/oekit/pkg/stringx"
 
 	"github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/cloudwego/hertz/pkg/protocol"
 	"github.com/oekit/concurrency/retry"
-	retryhttpx "github.com/oekit/concurrency/retry/httpx"
 	"github.com/oekit/httpx"
 	"github.com/oekit/httpx/loadbalance"
 	"github.com/oekit/logx"
@@ -490,10 +490,10 @@ func (f *HTTPEndpointFactory) doRequest(ctx context.Context, addr string, req HT
 		// 由 retryable 单源裁定（#203：429 与 5xx 可重试，其余 4xx 不重试）
 		se := &statusError{code: code, err: pkgerrors.Newf("http error: %d %s", code, msg)}
 		// #231：保留本次响应的 Retry-After 建议（delay-seconds 与
-		// HTTP-date 双形态，解析单源 concurrency/retry/httpx.ParseRetryAfter）——
+		// HTTP-date 双形态，解析单源 pkg/httpjson.ParseRetryAfter）——
 		// 重试等待据此退避；头缺失/不可解析时保持 hasRetryAfter=false，
 		// 回退固定 attemptBackoff。
-		if hint, ok := retryhttpx.ParseRetryAfter(hResp.Header.Get("Retry-After"), time.Now()); ok {
+		if hint, ok := httpjson.ParseRetryAfter(hResp.Header.Get("Retry-After"), time.Now()); ok {
 			se.retryAfter, se.hasRetryAfter = hint, true
 		}
 		return nil, se

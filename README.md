@@ -8,7 +8,7 @@
 ## 安装
 
 ```bash
-go get github.com/oekit/nns-endpoint@v0.5.9
+go get github.com/oekit/nns-endpoint@v0.6.0
 ```
 
 ## 这个仓库做什么

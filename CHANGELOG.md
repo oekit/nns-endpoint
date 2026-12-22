@@ -2,6 +2,10 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.6.0] — 2026-12-22
+
+- BREAKING: WithBreakerOptions 删除 legacy 槽位说明（concurrency v0.53.0 删除旧回调，工厂占用状态迁移事件槽位）；NewGRPCPool 改非变长参数（maxSize <= 0 构造期 panic，对齐 WithPoolMaxSize）；loadbalance 选点改用规范策略名（NormalizeSelectorName 别名删除）；Retry-After 解析迁 pkg/httpjson.ParseRetryAfter；适配 metrics v0.6.0 显式 caller + 地板波
+
 ## [v0.5.9] — 2026-12-22
 
 - build: nns 地板抬至 v0.15.0 + nns/nacos v0.3.0（ProviderFunc BREAKING 三返回契约对齐，修复已发布 v0.5.8 与 nns v0.15.0 组合编译失败；PR #354）

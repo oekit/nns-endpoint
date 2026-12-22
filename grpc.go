@@ -190,7 +190,7 @@ func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.Dial
 			// （调用错误经 nodeFaultErr 归一为 nil）同一口径；错误本身仍经
 			// 返回值透出（"get grpc conn" 包装），与 #137 选点失败路径同为
 			// 本地确定性错误形态、不打日志。
-			done(ctx, loadbalance.DoneInfo{Err: nil})
+			done(ctx, loadbalance.DoneInfo{Err: nil, CallerFault: true})
 			return nil, pkgerrors.Wrapf(err, "get grpc conn")
 		}
 		// #99：借出记在途引用，调用结束归还——空闲驱逐不会关闭有在途
@@ -239,7 +239,10 @@ func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.Dial
 		// （breakerSuccessful）与均衡器样本的错误归属保持同一口径。
 		// 节点/网络错误（Internal/Unavailable/DeadlineExceeded 等）原样
 		// 回写，EWMA 惩罚语义不变（#74）。
-		done(ctx, loadbalance.DoneInfo{Err: nodeFaultErr(invokeErr)})
+		done(ctx, loadbalance.DoneInfo{
+			Err:         nodeFaultErr(invokeErr),
+			CallerFault: errors.Is(invokeErr, context.Canceled),
+		})
 
 		if invokeErr != nil {
 			return nil, invokeErr

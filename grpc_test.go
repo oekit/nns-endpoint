@@ -1165,4 +1165,7 @@ func TestGRPCEndpoint_AcquireFailureDoesNotPenalizeNode(t *testing.T) {
 	if dones[0].Err != nil {
 		t.Fatalf("Acquire 失败回写 Err = %v, want nil（本地错误不惩罚节点，#215）", dones[0].Err)
 	}
+	if !dones[0].CallerFault {
+		t.Fatal("Acquire 失败回写 CallerFault = false, want true（本地错误节点零触达，不得留假延迟样本）")
+	}
 }

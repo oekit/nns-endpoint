@@ -1,6 +1,7 @@
 package endpoint
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -116,7 +117,8 @@ func grpcCallerCode(c codes.Code) bool {
 
 // callerFault 判定错误是否归属调用方（错误归属分类面，#123/#124/#140）。
 //
-// 三类调用方错误：
+// 四类调用方错误：
+//   - 调用方主动取消（context.Canceled，含包装链）：请求放弃不是节点故障；
 //   - 本地确定性错误（localError）：序列化/解码/选点在本地即失败，
 //     请求可能根本未到达节点；
 //   - HTTP 1xx/3xx/4xx（statusError）：4xx 是请求错误；3xx（重定向）是
@@ -136,6 +138,12 @@ func grpcCallerCode(c codes.Code) bool {
 func callerFault(err error) bool {
 	if err == nil {
 		return false
+	}
+	// 调用方主动取消（context.Canceled，含包装链）：请求放弃不是节点故障，
+	// 不计熔断失败、不惩罚节点、不换实例重试（与重试面 IsTransportRetryable
+	// 的「ctx 取消是调用方收手」同口径）。
+	if errors.Is(err, context.Canceled) {
+		return true
 	}
 	if localFault(err) {
 		return true

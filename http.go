@@ -3,6 +3,7 @@ package endpoint
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -370,7 +371,15 @@ func (f *HTTPEndpointFactory) attemptOnce(ctx context.Context, sel loadbalance.S
 	// 错误）归一为 nil 回写，p2c EWMA 不惩罚「碰巧被选中的节点」；
 	// 节点/网络错误原样回写，故障/慢节点照常降权。与熔断样本
 	// （breakerSuccessful）同一 callerFault 口径。
-	done(ctx, loadbalance.DoneInfo{Err: nodeFaultErr(callErr)})
+	//
+	// CallerFault（#355 同口径）：本地确定性错误（发送前 marshal 失败等
+	// 节点零触达）与调用方取消（context.Canceled）不得留下「耗时≈0」的
+	// 假节点样本——p2c 见到 CallerFault 直接跳过 EWMA 采样，否则坏请求/
+	// 取消会被误记成「极快节点」把流量反向带偏。
+	done(ctx, loadbalance.DoneInfo{
+		Err:         nodeFaultErr(callErr),
+		CallerFault: localFault(callErr) || errors.Is(callErr, context.Canceled),
+	})
 	return resp, callErr
 }
 
@@ -475,7 +484,17 @@ func (f *HTTPEndpointFactory) doRequest(ctx context.Context, addr string, req HT
 		hReq.Header.SetContentTypeBytes([]byte("application/json"))
 	}
 
+	// 父 ctx 已取消时先短路：不要把调用方取消误报成传输层超时（callerFault
+	// 依 context.Canceled 判定调用方侧，避免取消被计作节点故障）。
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, pkgerrors.Wrapf(ctxErr, "http request")
+	}
 	if err := f.http.Hertz().DoDeadline(cancelCtx, hReq, hResp, time.Now().Add(timeout)); err != nil {
+		// 请求中途父 ctx 被取消/超时：传输层可能只回 timeout 文案，优先保留
+		// ctx 原因（context.Canceled 可判定），错误归属与重试判定才正确。
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, pkgerrors.Wrapf(ctxErr, "http request")
+		}
 		return nil, pkgerrors.Wrapf(err, "http request")
 	}
 

@@ -323,7 +323,7 @@ func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error)
 				lastErr = attemptErr
 				if attempt < retryCount {
 					if f.metrics != nil {
-						f.metrics.ObserveRetry(serviceName, httpMetricsKind)
+						f.metrics.ObserveRetry(serviceName, httpMetricsKind, "")
 					}
 					epLog.Debug("http endpoint retry on next instance",
 						"service", serviceName, "attempt", attempt+1, logx.ErrKey, attemptErr)

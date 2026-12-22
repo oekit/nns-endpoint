@@ -2,6 +2,10 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.7.0] — 2026-12-23
+
+- fix: Acquire 失败与 HTTP 本地确定性错误标记 CallerFault；context.Canceled 归调用方错误不再污染熔断/p2c
+
 ## [v0.6.0] — 2026-12-22
 
 - BREAKING: WithBreakerOptions 删除 legacy 槽位说明（concurrency v0.53.0 删除旧回调，工厂占用状态迁移事件槽位）；NewGRPCPool 改非变长参数（maxSize <= 0 构造期 panic，对齐 WithPoolMaxSize）；loadbalance 选点改用规范策略名（NormalizeSelectorName 别名删除）；Retry-After 解析迁 pkg/httpjson.ParseRetryAfter；适配 metrics v0.6.0 显式 caller + 地板波

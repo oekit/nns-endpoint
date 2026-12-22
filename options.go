@@ -194,7 +194,7 @@ func (t breakerTemplate) newBreaker(kind, serviceName string) breaker.Breaker {
 
 	if t.metrics != nil {
 		// 新建熔断器初始态必为 closed；显式置 0 让 gauge series 从创建即存在
-		t.metrics.ObserveBreakerStateTyped(serviceName, kind, resilience.CircuitStateClosed)
+		t.metrics.ObserveBreakerStateTyped(serviceName, kind, resilience.CircuitStateClosed, "")
 	}
 	return breaker.NewBreaker(kind+":"+serviceName, opts...)
 }
@@ -224,6 +224,6 @@ func (t breakerTemplate) observeTransition(kind, serviceName string) func(breake
 				"breaker", ev.Meta.Name, logx.ErrKey, err)
 			return
 		}
-		t.metrics.ObserveTransitionTyped(serviceName, kind, from, to)
+		t.metrics.ObserveTransitionTyped(serviceName, kind, from, to, "")
 	}
 }

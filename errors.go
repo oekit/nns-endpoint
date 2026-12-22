@@ -34,7 +34,7 @@ func rejectIfCircuitOpen(err error, service, kind string, m *resilience.Metrics)
 		return nil
 	}
 	if m != nil {
-		m.ObserveRejected(service, kind)
+		m.ObserveRejected(service, kind, "")
 	}
 	return pkgerrors.Wrap(ErrCircuitOpen, "circuit open", "service", service)
 }

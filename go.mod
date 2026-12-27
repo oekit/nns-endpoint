@@ -7,7 +7,7 @@ require (
 	github.com/oekit/concurrency v0.55.3
 	github.com/oekit/httpx v0.20.1
 	github.com/oekit/logx v0.19.2
-	github.com/oekit/metrics v0.8.1
+	github.com/oekit/metrics v0.8.2
 	github.com/oekit/nns v0.18.1
 	github.com/oekit/pkg v0.93.1
 	github.com/oekit/registry v0.12.2

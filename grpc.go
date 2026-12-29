@@ -11,6 +11,7 @@ import (
 	nnsclient "github.com/oekit/nns/client"
 
 	"github.com/oekit/metrics/resilience"
+	"github.com/oekit/pkg/contextx"
 	pkgerrors "github.com/oekit/pkg/errors"
 
 	"github.com/oekit/httpx/loadbalance"
@@ -117,6 +118,11 @@ func (f *GRPCEndpointFactory) ResetSelector(serviceName string) {
 // 调用会得到 grpc 的 "no transport security set" 错误（此前是静默明文）。
 func (f *GRPCEndpointFactory) MakeEndpoint(serviceName string, opts ...grpc.DialOption) (Endpoint, error) {
 	return func(ctx context.Context, request any) (any, error) {
+		// #374：导出入口 nil ctx 归一（矩阵口径 pkg/contextx.OrBackground），
+		// 与 network#401、etcdx#353 一致——否则首请求即
+		// context.WithTimeout(nil, ...) panic。
+		ctx = contextx.OrBackground(ctx)
+
 		// #148：工厂 Close 后端点闭包短路报错——存量端点在优雅停机窗口
 		// 被路由注册表/调用方再次调用是常态场景，必须显式拒绝而不是触达
 		// 已终结的连接池。本地确定性错误（localError）：不计熔断样本、

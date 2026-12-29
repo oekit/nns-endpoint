@@ -14,6 +14,7 @@ import (
 	nnsclient "github.com/oekit/nns/client"
 
 	"github.com/oekit/metrics/resilience"
+	"github.com/oekit/pkg/contextx"
 	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/oekit/pkg/httpjson"
 	"github.com/oekit/pkg/pathx"
@@ -248,6 +249,10 @@ func (f *HTTPEndpointFactory) ResetSelector(serviceName string) {
 // （与 gRPC 路径的分层一致）。
 func (f *HTTPEndpointFactory) MakeEndpoint(serviceName string) (Endpoint, error) {
 	return func(ctx context.Context, request any) (any, error) {
+		// #374：导出入口 nil ctx 归一（矩阵口径 pkg/contextx.OrBackground），
+		// 与 network#401、etcdx#353 一致——否则首请求即 nil 解引用 panic。
+		ctx = contextx.OrBackground(ctx)
+
 		// #231：工厂 Close 后端点闭包短路报错（与 gRPC 工厂 #148 对齐）——
 		// 存量端点在优雅停机窗口被路由表/调用方再次调用是常态场景，必须
 		// 显式拒绝而不是触达已关闭的 HTTP 客户端。本地确定性错误：不计
@@ -437,6 +442,9 @@ func applyReadTimeout(hReq *protocol.Request, timeout time.Duration) {
 }
 
 func (f *HTTPEndpointFactory) doRequest(ctx context.Context, addr string, req HTTPRequest, timeout time.Duration) (any, error) {
+	// #374：ctx 归一为 context.Background()，避免 context.WithTimeout(nil, ...) panic。
+	ctx = contextx.OrBackground(ctx)
+
 	// 只规整 addr 侧的尾斜杠用于拼接；TrimRight 整串曾把调用方声明的
 	// path 尾斜杠剥掉（"/api/v1/" → "/api/v1"），隐式改写用户输入
 	// （#202：path 缺前导 "/" 的归一同样只在拼接面发生，见 joinEndpointURL）

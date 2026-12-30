@@ -2,6 +2,12 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.7.2] — 2026-12-30
+
+- WithSelector 的 nil 守卫同判 typed-nil（#379）
+
+关联问题单：nns-endpoint#379。
+
 ## [v0.7.1] — 2026-12-29
 
 - HTTP/gRPC 端点闭包与 doRequest 入口对 nil ctx 兜底归一（#374）

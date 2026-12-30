@@ -1,6 +1,7 @@
 package endpoint
 
 import (
+	"reflect"
 	"time"
 
 	breaker "github.com/oekit/concurrency/breaker"
@@ -120,13 +121,31 @@ func WithPoolIdleTTL(idleTTL time.Duration) EndpointFactoryOption {
 }
 
 // WithSelector 注入节点选择器（loadbalance.Selector），覆盖服务治理配置
-// 中的 lb 策略；nil 被忽略。未注入时按服务配置的 Lb 字段经
-// loadbalance.NewSelector 以规范策略名构造（不可识别回退 roundrobin）。
+// 中的 lb 策略；nil 被忽略（含 typed-nil，#379，由 isNilSelector 同判）。
+// 未注入时按服务配置的 Lb 字段经 loadbalance.NewSelector 以规范策略名构造
+// （不可识别回退 roundrobin）。
 func WithSelector(sel loadbalance.Selector) EndpointFactoryOption {
 	return func(c *factoryConfig) {
-		if sel != nil {
+		if !isNilSelector(sel) {
 			c.selector = sel
 		}
+	}
+}
+
+// isNilSelector 判定 sel 是否为 nil（含 typed-nil，#379）：无类型 nil 直接
+// 判等；指针/映射/切片/通道/函数等可 nil 种类用反射 IsNil 判定。接口恒等
+// 判定只挡无类型 nil，(*mySelector)(nil) 这类 typed-nil 被安装为全服务共用
+// injected 选择器后，会在首次请求起的每次 sel.Select 上 nil 解引用 panic。
+// 同族口径：httpx#452、registry#429、metrics#241。
+func isNilSelector(sel loadbalance.Selector) bool {
+	if sel == nil {
+		return true
+	}
+	switch rv := reflect.ValueOf(sel); rv.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return rv.IsNil()
+	default:
+		return false
 	}
 }
 

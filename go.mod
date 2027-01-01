@@ -11,7 +11,7 @@ require (
 	github.com/oekit/nns v0.19.2
 	github.com/oekit/pkg v0.94.4
 	github.com/oekit/registry v0.12.4
-	github.com/oekit/registry/nacos v0.4.2
+	github.com/oekit/registry/nacos v0.4.3
 	github.com/prometheus/client_golang v1.25.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
@@ -66,7 +66,7 @@ require (
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
 	github.com/oekit/core v0.25.6 // indirect
 	github.com/oekit/nns/nacos v0.3.0
-	github.com/oekit/registry/nacosimpl v0.3.8 // indirect
+	github.com/oekit/registry/nacosimpl v0.3.9 // indirect
 	github.com/orcaman/concurrent-map v1.0.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect

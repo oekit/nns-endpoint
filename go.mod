@@ -11,7 +11,7 @@ require (
 	github.com/oekit/nns v0.19.3
 	github.com/oekit/pkg v0.95.2
 	github.com/oekit/registry v0.12.4
-	github.com/oekit/registry/nacos v0.4.3
+	github.com/oekit/registry/nacos v0.5.0
 	github.com/prometheus/client_golang v1.25.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12

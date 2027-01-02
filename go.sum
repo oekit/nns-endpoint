@@ -106,6 +106,8 @@ github.com/deckarep/golang-set v1.8.0/go.mod h1:5nI87KwE7wgsBU1F4GKAw2Qod7p5kyS3
 github.com/envoyproxy/go-control-plane v0.9.0/go.mod h1:YTl/9mNaCwkRvm6d1a2C3ymFceY/DCBVvsKhRF0iEA4=
 github.com/envoyproxy/go-control-plane v0.9.4/go.mod h1:6rpuAdCZL397s3pYoYcLgu1mIlRU8Am5FuJP05cCM98=
 github.com/envoyproxy/protoc-gen-validate v0.1.0/go.mod h1:iSmxcyjqTsJpI2R4NaDN7+kN2VEUnK/pcBlmesArF7c=
+github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
+github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/fogleman/gg v1.2.1-0.20190220221249-0403632d5b90/go.mod h1:R/bRT+9gY/C5z7JzPU0zXsXHKM4/ayA+zqcVNZzPa1k=
 github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
@@ -186,8 +188,8 @@ github.com/oekit/concurrency v0.55.9 h1:FgTOLMk9JAOjPk4kGUEN+2UIntZGDJvVJ0Tqpb+V
 github.com/oekit/concurrency v0.55.9/go.mod h1:4ZvGpuVPS9VBPKjpX5wIMLMHSGNUI86xEHX8XB0V6Vg=
 github.com/oekit/core v0.25.7 h1:7Q4EXOFencPn4Y+jVXy7bT946wxBGkE6A6L2QkEWYkA=
 github.com/oekit/core v0.25.7/go.mod h1:AWb0puVp1W61ZKJ7lvfPB+fceuNjBUzmDnXzvY/q8gc=
-github.com/oekit/httpx v0.21.4 h1:T9HYmu2pTolwkxa+j+d22JeIowWK+VXlRePWTI4b4ZM=
-github.com/oekit/httpx v0.21.4/go.mod h1:dwL25oYnsm4dqQA+AqouH/YBVrWvmgy4RinmlPDYvaI=
+github.com/oekit/httpx v0.21.5 h1:Tp9TATdIBdruhYjXsiR4fYceFdn9SYFYa74Wlqdd+sE=
+github.com/oekit/httpx v0.21.5/go.mod h1:cSGDXyrkfWqR5CRfMSrvsAbS/raxXsqqNWLIts5I9G4=
 github.com/oekit/logx v0.20.2 h1:LT8GpGf+rfLoDjT169hxywBaj1hXZM8pJxTAK/NU1J0=
 github.com/oekit/logx v0.20.2/go.mod h1:aIxiaegg9jzyvXhGXNcjq7ljAdVC2ERUCHqGN+thui0=
 github.com/oekit/metrics v0.8.5 h1:ntFhkPQ2OTZnS5oQXaMa7UWISCv9c18EKd4rcjjzlGs=
@@ -204,8 +206,8 @@ github.com/oekit/registry/nacos v0.4.3 h1:TZKe7hXbyFVKhaYD/AYGKJVVbHwwqRhsm08M4m
 github.com/oekit/registry/nacos v0.4.3/go.mod h1:0fG5BWlHIZ0LlOgmVlckUd2Eg6HEDG4iT65heq80+fo=
 github.com/oekit/registry/nacosimpl v0.3.10 h1:UELKlXiINLl3xMEMtCK/GZdUIVLiXeqFvm5b/dTaJns=
 github.com/oekit/registry/nacosimpl v0.3.10/go.mod h1:poMLD7zMGudzMiMNpZyz6KeYGeXTt+hK7qpnVPQfm9M=
-github.com/oekit/tracing v0.11.2 h1:1qaXzNF9taL9sqmjRXY4NIseTXfLy/8+z4A0rBQilCw=
-github.com/oekit/tracing v0.11.2/go.mod h1:Ux0kpcK8UWBJMB+BXxAottSCexl1QxxhTqo86BLTOwI=
+github.com/oekit/tracing v0.11.3 h1:fnNOp0riSOxnjmiEcTI5iMW/18uE6QDhH97RpHh47Y4=
+github.com/oekit/tracing v0.11.3/go.mod h1:2DFEDDJbFwe1LbYkfEzKMsAiexEOyQCTLOzRhhaW3jw=
 github.com/opentracing/opentracing-go v1.2.1-0.20220228012449-10b1cf09e00b h1:FfH+VrHHk6Lxt9HdVS0PXzSXFyS2NbZKXv33FYPol0A=
 github.com/opentracing/opentracing-go v1.2.1-0.20220228012449-10b1cf09e00b/go.mod h1:AC62GU6hc0BrNm+9RK9VSiwa/EUe1bkIeFORAMcHvJU=
 github.com/orcaman/concurrent-map v0.0.0-20210501183033-44dafcb38ecc/go.mod h1:Lu3tH6HLW3feq74c2GC+jIMS/K2CFcDWnWD9XkenwhI=
@@ -267,6 +269,8 @@ github.com/yuin/goldmark v1.3.5/go.mod h1:mwnBkeHKe2W/ZEtQ+71ViKU8L12m81fl3OWwC1
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
+go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 h1:WE8m2HQ/GJ4YrD6Czhz2SD8mk+pw3MDW6auqxuWZKb0=
+go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0/go.mod h1:2YNorYTbKlfeMUPprpE1dtb9A2xcxD52UebsYJRVY1w=
 go.opentelemetry.io/otel v1.48.0 h1:+B+p9J2Mt8jNFzbQddQzBt5dcwIzjYZVeRE1pPaTI6Y=
 go.opentelemetry.io/otel v1.48.0/go.mod h1:eZOWPvdtyhR+5xJ4z53+JXD94Kb6ulSVbRYF5s3Ez9s=
 go.opentelemetry.io/otel/log v1.48.0 h1:End7kfHjTOT7m2aQxasIeXyk03VkGja8OLy/z11DzOw=
@@ -275,6 +279,8 @@ go.opentelemetry.io/otel/metric v1.48.0 h1:cnE2xH39/AzZLwuCs5Z8f0y92kdskuAz25cSU
 go.opentelemetry.io/otel/metric v1.48.0/go.mod h1:sgzQ/mqhJzbrA2xUtO3Bh7bqoDwZxtuE1tXBJfS9Lhw=
 go.opentelemetry.io/otel/sdk v1.48.0 h1:qlsDCB0xHG2Fp0MRlPAIoK/I7aMKKJJJCbLfY7U7uQI=
 go.opentelemetry.io/otel/sdk v1.48.0/go.mod h1:FrKDqW0po4chr9XJ48sR8borRbMZ/ym10xrMWQETzFM=
+go.opentelemetry.io/otel/sdk/metric v1.48.0 h1:zu7cDV8E+M/ZMSHuG4xXp+mJerzJZ9Gvd9PVqzPPa4s=
+go.opentelemetry.io/otel/sdk/metric v1.48.0/go.mod h1:QuH0bjjuGpdityXBrF3+JmVRvyvKRJeCk3NxBgiQzCo=
 go.opentelemetry.io/otel/trace v1.48.0 h1:iHfNaHEbGEuR+KbEI9A53POz65oqZN4Et+QcRma2iGk=
 go.opentelemetry.io/otel/trace v1.48.0/go.mod h1:bwi5DwkYvU0t4AhGnAkfZ4YJDQosiB0zKnba7+bxvTU=
 go.uber.org/atomic v1.9.0/go.mod h1:fEN4uk6kAWBTFdckzkM89CLk9XfWZrxpCo0nPH17wJc=

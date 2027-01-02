@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/cloudwego/hertz v0.10.6
 	github.com/oekit/concurrency v0.55.9
-	github.com/oekit/httpx v0.21.4
+	github.com/oekit/httpx v0.21.5
 	github.com/oekit/logx v0.20.2
 	github.com/oekit/metrics v0.8.5
 	github.com/oekit/nns v0.19.3
@@ -18,9 +18,12 @@ require (
 )
 
 require (
+	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
+	github.com/oekit/tracing v0.11.3 // indirect
 	github.com/opentracing/opentracing-go v1.2.1-0.20220228012449-10b1cf09e00b // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect
+	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 // indirect
 )
 
 require (

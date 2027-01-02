@@ -2,6 +2,10 @@
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
+## [v0.7.4] — 2027-01-02
+
+- registry/nacos 升至 v0.5.0、nns/nacos 升至 v0.3.2——跟随 nacosimpl 并回 registry/nacos/nacosimpl 子包，清掉旧模块 registry/nacosimpl 间接依赖（#456）
+
 ## [v0.7.3] — 2027-01-01
 
 - 矩阵依赖地板对齐：concurrency v0.55.7 → v0.55.8、core v0.25.5 → v0.25.6、httpx v0.21.1 → v0.21.3、logx v0.20.1 → v0.20.2、metrics v0.8.3 → v0.8.4、nns v0.19.1 → v0.19.2、pkg v0.94.1 → v0.94.4、registry v0.12.3 → v0.12.4、registry/nacos v0.4.2 → v0.4.3、registry/nacosimpl v0.3.7 → v0.3.9；无 API 变更
